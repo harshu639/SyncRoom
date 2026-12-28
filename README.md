@@ -1,10 +1,10 @@
-# SyncRoom Web 2.2
+# SyncRoom Web 2.3
 
-Watch a file from your laptop with someone on a phone. Both people use their browser. The host controls playback. The other person can pick stream quality, sound and subtitles independently.
+Watch a file from your laptop with someone on a phone. Both people use their browser. The host controls playback and can give one friend the same playback controls. The other person can pick stream quality, sound and subtitles independently.
 
-## Moving from 2.0 or 2.1
+## Updating an existing Render deployment
 
-Replace the files in the existing repository with the extracted 2.2 files, including the new JavaScript files and the server changes. Keep the same build and start commands. Once the service restarts, reload the site on both devices and create a new room.
+Extract this ZIP and upload its contents to the root of your existing GitHub repository. Include the entire public and src folders, especially public/player.js, plus package.json and package-lock.json. Commit to the branch Render already uses. Keep the same commands and existing service. With auto-deploy disabled, use **Manual Deploy → Deploy latest commit**. Wait for the deployment to go live, refresh each browser and create a fresh room. Updating ends active rooms.
 
 ## Put it online for free with Render
 
@@ -24,6 +24,22 @@ Render's free service sleeps after 15 minutes without incoming traffic. Allow ab
 3. On the laptop, press play. On the phone, tap the speaker to enable sound. Keep the host tab visible. If you want to prevent more joins, open **People → Lock room**.
 4. For a real stream test, use your own file or tap **Quality** below the video on the phone while playing the sample and select **720p**. Then try **1080p**. Look below the video for the received resolution. By default the sample plays from a synchronized copy on each device.
 
+### Share control with one friend
+
+As host, open **People → Give control** next to the person you want. Choose **Take back** to stop sharing, or **Transfer** beside someone else to switch directly. Your controls always stay available. The selected person can play, pause and seek. Only the host can change the movie, manage the room or change the shared subtitle track. Control ends when the selected person leaves or their session expires.
+
+Everyone sees a **Paused** badge when playback stops. The host and selected friend also see a play button. For a first remote play, the host browser may require a local click to allow playback with sound.
+
+| Control | Action |
+| --- | --- |
+| Double-tap the left or right side of the picture | Back or forward 5 seconds |
+| Left or right arrow | Back or forward 5 seconds |
+| Up or down arrow | Change movie volume on your device by 5% |
+| Fit icon next to fullscreen | Toggle between the whole frame and a cropped, screen-filling view |
+| Space or F | Play or pause, or toggle fullscreen |
+
+Seeking and play or pause require playback control. Volume, fit, audio language and fullscreen are personal. Tap once to reveal the controls on a phone. **Join voice** requests only a microphone. The server blocks camera access. Video sharing comes from the movie you choose.
+
 ### Quality
 
 Tap **Quality** below the filename or use the quality button next to **CC** in the player. You can change the setting at any time. Each new room starts on **Auto**. During local playback, choosing any stream quality starts a live connection to the host.
@@ -32,7 +48,7 @@ Tap **Quality** below the filename or use the quality button next to **CC** in t
 - **720p** uses less upload and download bandwidth.
 - **1080p** requests the highest available target. Select **Auto** again to resume automatic switching.
 
-Manual requests apply for the current room. The host can set a default for guests who haven't chosen yet. A 720p host limit always takes priority. The host watches their source at its original resolution. Each live viewer adds to the host's upload usage. The quality menu shows what is currently being sent or received.
+Manual requests apply for the current room. The host can set a default for guests who haven't chosen yet. A 720p host limit always takes priority. The host watches their source at its original resolution. Each live viewer adds to the host's upload usage. The menu contains only Auto, 720p and 1080p. The player shows the active resolution during automatic playback.
 
 The live targets are 1280 × 720 and 1920 × 1080, reversed for portrait video, at up to 30 frames per second. Lower resolution sources gain no extra detail when enlarged. A slow device or network can reduce actual resolution, image clarity or frame rate. A direct connection can also fail.
 
@@ -43,6 +59,12 @@ Try the original file first. MP4 with H.264 video and AAC sound is a good starti
 In **Create room**, choose a file, then **Convert video or fix missing audio**. Use **Keep video, convert audio** if the picture works. For unsupported video, choose **Convert to MP4**. The browser downloads an approximately 32 MB engine on first use and processes the file locally. Conversion can take time, so use the laptop.
 
 Conversion uses the first video and first available audio track. It requires an input under 2 GiB and an output under 700 MiB. Memory limits can be lower on a phone. These conversion limits do not apply to direct playback. Encrypted or DRM-protected files and some codecs cannot be converted. When converting inside SyncRoom, the player keeps the original file available for track selection during the session.
+
+### Partial Chrome downloads
+
+You can select a .crdownload file directly. SyncRoom looks for a readable video container and leaves the original file unchanged. A complete video can play with its temporary name. If an incomplete MP4 has a usable index, try **Keep video, convert audio** to recover the available section. The normal conversion memory limits still apply.
+
+This is a snapshot of the available data. It does not keep downloading. If the file is locked, changes during playback, lacks its index, or is missing required frames, finish downloading and open the completed movie.
 
 ### Choose the audio language
 
@@ -56,13 +78,11 @@ Alternate audio is decoded on demand in short stereo blocks. It may take a momen
 
 ### Subtitles
 
-Choose **CC** to see the embedded languages. Select a language to extract its text locally. Detection is automatic and captions start off. Extraction can take longer on large movies. The host can select **Share with room** for one subtitle track at a time. Live viewers can use that track, turn it off or open their own file. With **Open same file**, they can browse the embedded languages on their own device.
+The host’s default supported text track starts automatically. If there is no default, SyncRoom tries the first regular text track. The selected track appears for connected viewers and later arrivals. **CC** lets the host change languages, choose **Open and share subtitle file**, or turn shared subtitles **Off**. Viewers may turn captions off for themselves, use a personal subtitle file, adjust the delay or change the text size.
 
-Text tracks such as SubRip, mov_text and supported ASS or WebVTT streams are shown as plain text. Image subtitles such as PGS and VobSub require a separate text file. Embedded extraction is limited to less than 3 MiB of subtitle text.
+The host’s browser reads embedded text in overlapping sections near playback and reuses the media engine. The first scan can still take time on slower devices. The server temporarily receives the selected subtitle text. Viewers can keep a copy. Large tracks are sent in sections. Changing the movie or ending the room clears the server copy.
 
-Open **CC → Open subtitle file** and select a UTF-8 SRT, WebVTT, ASS or SSA file up to 3 MiB. ASS and SSA show plain dialogue. Pick a text size, adjust timing in half-second steps, or choose **Off**. The sample has an English track for testing.
-
-Subtitles stay on your device unless the host chooses **Share with room**. Shared text up to 512 KiB goes to the room server. Viewers can save a copy. **Stop sharing** removes that track from the service. Each viewer controls size and timing independently.
+External UTF-8 SRT, WebVTT, ASS and SSA files up to 3 MiB are supported. Text is rendered without complex styling. Image tracks such as PGS or VobSub need a separate text file. SyncRoom does not generate captions for videos without subtitles.
 
 ## Troubleshooting
 
@@ -85,7 +105,7 @@ Open [localhost on port 8787](http://localhost:8787/) for a single-device test. 
 
 ## Hosting notes
 
-The hosted page is public even with a private repository. Anyone with the website address can create a room. Share room links only with trusted people. Rooms hold up to six people including the host. The Node service processes room details, names, file metadata, chat, playback timing, WebRTC signaling and optional shared subtitles. Personal videos stay on the host and stream over WebRTC. Voice is optional. Peers may learn network addresses.
+The hosted page is public even with a private repository. Anyone with the website address can create a room. Share room links only with trusted people. Rooms hold up to six people including the host. The Node service processes room details, names, file metadata, chat, playback timing, WebRTC signaling and automatically shared subtitles. Personal videos stay on the host and stream over WebRTC. Voice is optional. Peers may learn network addresses.
 
 The default connection helper is Google's public STUN server. Render hosts the room service and does not provide a TURN media relay here. For restricted networks an operator can configure `ICE_SERVERS` as a JSON array of WebRTC ICE server objects. This replaces the default list and is sent to room participants. Use only credentials suitable for distribution to clients. A separate relay may cost money.
 

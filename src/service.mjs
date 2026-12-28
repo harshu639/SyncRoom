@@ -63,6 +63,8 @@ function view(code, r, p, after, opening, now) {
     now,
     people,
     locked: r.locked,
+    controller: r.people.some((o) => o.id === r.controller) ? r.controller : null,
+    controlVersion: r.controlVersion,
     away: now - r.people[0].seen > 24000,
     state: r.state,
     caption: shareInfo(code, r),
@@ -89,6 +91,38 @@ function update(r, p, m, now) {
     r.events.push({ type: m.type, index: ++r.cursor, at: now, from: p.id, ...data });
   }
   switch (m.type) {
+    case 'delegate':
+      if (p.host && (m.to === null || (target && !target.host))) {
+        r.controller = target?.id ?? null;
+        r.controlVersion++;
+      }
+      break;
+    case 'transport': {
+      if (
+        p.host ||
+        p.id !== r.controller ||
+        m.controlVersion !== r.controlVersion ||
+        !r.state ||
+        m.mediaId !== r.state.mediaId
+      )
+        break;
+      if (!['play', 'pause', 'seek', 'skip'].includes(m.action)) break;
+      if (
+        m.action === 'seek' &&
+        (!Number.isFinite(m.value) || m.value < 0 || m.value > r.state.duration)
+      )
+        break;
+      if (m.action === 'skip' && ![5, -5].includes(m.value)) break;
+      publish({
+        to: r.people[0].id,
+        action: m.action,
+        value: ['seek', 'skip'].includes(m.action) ? m.value : null,
+        at: now,
+        mediaId: m.mediaId,
+        controlVersion: r.controlVersion,
+      });
+      break;
+    }
     case 'lock':
       if (p.host) r.locked = !!m.locked;
       break;
@@ -161,6 +195,8 @@ async function roomApi(db, input) {
       events: [],
       cursor: 0,
       locked: false,
+      controller: null,
+      controlVersion: 0,
       state: null,
     };
     await query('DELETE FROM rooms WHERE expires<=?', now).run();
@@ -243,6 +279,10 @@ async function roomApi(db, input) {
       if (!m || m.seq !== p.seq + 1) continue;
       update(r, p, m, now);
       p.seq = m.seq;
+    }
+    if (r.controller && !r.people.some((x) => x.id === r.controller)) {
+      r.controller = null;
+      r.controlVersion++;
     }
     let chats = 0,
       bytes = 0;

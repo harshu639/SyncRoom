@@ -19,6 +19,7 @@
     <script defer src="/rooms.js"></script>
     <script defer src="/audio.js"></script>
     <script defer src="/tracks.js"></script>
+    <script defer src="/player.js"></script>
     <script defer src="/app.js"></script>
   </head>
   <body>
@@ -64,7 +65,13 @@
             <div id="notice" aria-live="polite"></div>
             <div id="flying"></div>
             <button id="start" class="glass round" aria-label="Play"><i data-i="Play"></i></button>
-            <div id="controls" class="glass">
+            <div id="paused" role="status" hidden><i data-i="Pause"></i><span>Paused</span></div>
+            <div id="feedback" role="status" hidden></div>
+            <div id="qualityOptions" role="group" aria-label="Stream quality" hidden>
+              <button id="qauto">Auto</button><button id="q720">720p</button
+              ><button id="q1080">1080p</button>
+            </div>
+            <div id="controls">
               <input
                 type="range"
                 min="0"
@@ -124,11 +131,35 @@
                 </button>
                 <button
                   id="quality"
+                  aria-expanded="false"
+                  aria-controls="qualityOptions"
                   class="plain"
                   title="Stream quality"
                   aria-label="Stream quality"
                 >
                   <span id="qualityValue">Auto</span><small id="qualityNow" hidden></small>
+                </button>
+                <button
+                  id="fit"
+                  class="plain"
+                  title="Fill screen"
+                  aria-label="Fill screen"
+                  aria-pressed="false"
+                >
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                    stroke-linejoin="round"
+                    stroke-linecap="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="2" y="5" width="20" height="14" rx="2" />
+                    <path d="M5 12h14M8 9l-3 3 3 3m8-6 3 3-3 3" />
+                  </svg>
                 </button>
                 <button id="fullscreen" class="plain" aria-label="Fullscreen">
                   <i data-i="Maximize"></i>
@@ -139,7 +170,9 @@
           <div class="details">
             <div class="videoTitle">
               <b id="filename"></b
-              ><button id="streamFact" aria-haspopup="dialog">Quality · Auto</button>
+              ><button id="streamFact" aria-controls="qualityOptions" aria-expanded="false">
+                Quality · Auto
+              </button>
             </div>
             <button id="localFile" class="glass" hidden>Open same file</button
             ><button class="glass" id="change"><i data-i="FolderOpen"></i>Change video</button>
@@ -177,7 +210,9 @@
           </div>
           <div id="people" hidden>
             <div id="members"></div>
-            <button class="outline" id="lock"></button>
+            <small id="controlTip" hidden
+              >Share play, pause and seeking with one guest at a time.</small
+            ><button class="outline" id="lock"></button>
           </div>
         </aside>
       </div>
@@ -193,7 +228,7 @@
     <input
       id="picker"
       type="file"
-      accept="video/*,.mp4,.m4v,.mkv,.webm,.mov,.avi,.wmv,.3gp,.3g2,.ts,.mts,.m2ts,.mpg,.mpeg,.ogv,.ogg,.flv,.vob,.asf,.mxf,.divx,.rm,.rmvb,.f4v,.m4s,.hevc,.h264,.h265,.av1"
+      accept=".crdownload,.mp4,.m4v,.mkv,.webm,.mov,.avi,.wmv,.3gp,.3g2,.ts,.mts,.m2ts,.mpg,.mpeg,.ogv,.ogg,.flv,.vob,.asf,.mxf,.divx,.rm,.rmvb,.f4v,.m4s,.hevc,.h264,.h265,.av1"
       hidden
     />
     <input

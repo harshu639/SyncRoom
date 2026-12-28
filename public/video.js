@@ -132,13 +132,13 @@ function unlockAudio() {
       initRoomAudio();
     }
     if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
-    speaker.gain.value = (room && !host() ? guestMuted : localMuted) ? 0 : 1;
+    speaker.gain.value = (room && !host() ? guestMuted : localMuted) ? 0 : deviceVolume;
   } catch {}
 }
 function setMonitorMuted(value) {
   localMuted = value;
   if (speaker && monitor) {
-    speaker.gain.value = value ? 0 : 1;
+    speaker.gain.value = value ? 0 : deviceVolume;
     v.muted = false;
   } else v.muted = value;
 }
@@ -257,7 +257,12 @@ async function resizeFeed(p, level) {
   }
 }
 function reportLevel(p) {
-  inform(p, { type: 'quality', level: p.level, limit: quality });
+  inform(p, {
+    type: 'quality',
+    level: p.level,
+    limit: quality,
+    aspect: v.videoWidth / v.videoHeight,
+  });
 }
 async function monitorPeer(p) {
   if (p.monitoring || p.changingTo || !p.sender || p.pc.connectionState !== 'connected') return;
@@ -405,6 +410,9 @@ function bindControls(p, dc) {
       if (p.level !== msg.level) p.previousVideo = null;
       p.level = msg.level;
       p.limit = qualityValue(msg.limit);
+      p.aspect =
+        Number.isFinite(msg.aspect) && msg.aspect > 0.05 && msg.aspect < 20 ? msg.aspect : null;
+      measureVideo();
       paintQuality();
     }
     if (msg?.type === 'time' && msg.media === mediaId && Number.isFinite(msg.position)) {
@@ -415,6 +423,7 @@ function bindControls(p, dc) {
         duration: latest.duration,
       };
       p.timeReceived = Date.now();
+      updateTransport();
       clock();
     }
     if (msg?.type === 'qualityError')
@@ -455,6 +464,7 @@ function paintQuality() {
   const hosting = host(),
     g = peers.get(room.host),
     local = !hosting && localMode;
+  if (!hosting && latest?.sample) $('localFile').hidden = local;
   const levels = hosting
     ? [...new Set([...peers.values()].map((p) => p.level).filter(Boolean))].sort((a, b) => a - b)
     : g?.level
@@ -484,73 +494,31 @@ function paintQuality() {
       (mode === 'auto' && active ? ' · ' + active : '') +
       (!hosting && g?.limit === '720' ? ' · Host limit' : '');
   $('quality').title = $('streamFact').title = status;
-  if (!$('qualityInfo')) return;
-  $('qualityInfo').textContent = status;
-  $('qualityHint').textContent = hosting
-    ? 'Your own video stays at its original quality. 720p limits all outgoing streams.'
-    : local
-      ? 'Choose a quality to switch from this local copy to the host’s live stream.'
-      : g?.limit === '720'
-        ? 'The host has limited streams to 720p. Your choice will apply when the limit is lifted.'
-        : !qualityChosen && g?.limit === '1080'
-          ? 'Following the host at 1080p. Choose Auto to adapt to your connection.'
-          : 'Your choice applies only to this device. You can change it during playback.';
+  if (!$('qualityOptions')?.children) return;
   for (const k of LEVELS) {
     const selected = hosting || qualityChosen ? quality : mode;
     $('q' + k).setAttribute('aria-pressed', String(!local && k === selected));
   }
 }
-function qualityDialog() {
+function setQuality(k) {
   const isLocal = !host() && localMode;
-  const copy = {
-    auto: host() ? 'Adapt to each viewer’s connection' : 'Switch between 720p and 1080p',
-    720: host() ? 'Limit all streams to save data' : 'Use less data',
-    1080: host() ? 'Start viewers in full HD' : 'Request the sharpest picture',
-  };
-  dialog(
-    'Stream quality',
-    '<p id="qualityInfo"></p><div id="qualityOptions" role="group" aria-label="Stream quality">' +
-      LEVELS.map(
-        (k) =>
-          '<button class="track" id="q' +
-          k +
-          '"><span><b>' +
-          qualityLabel(k) +
-          '</b><small>' +
-          copy[k] +
-          '</small></span></button>'
-      ).join('') +
-      '</div><p class="fine" id="qualityHint"></p>' +
-      (!host() && latest?.sample && !localMode
-        ? btn('useSample', 'Use local sample', 'Film', 'outline')
-        : '')
-  );
+  quality = k;
+  qualityChosen = true;
+  if (host()) {
+    for (const p of peers.values()) {
+      resetQualitySamples(p);
+      resizeFeed(p, adaptQuality(p, {}, quality, p.preference));
+    }
+  } else if (isLocal && latest) {
+    localMode = false;
+    retryCount = 0;
+    requestStream();
+  } else {
+    const p = peers.get(room.host);
+    if (p) p.previousVideo = null;
+    if (!p || !inform(p, { type: 'requestQuality', choice: k })) requestStream();
+  }
   paintQuality();
-  for (const k of LEVELS)
-    $('q' + k).onclick = () => {
-      quality = k;
-      qualityChosen = true;
-      if (host()) {
-        for (const p of peers.values()) {
-          resetQualitySamples(p);
-          resizeFeed(p, adaptQuality(p, {}, quality, p.preference));
-        }
-      } else if (isLocal && latest) {
-        localMode = false;
-        retryCount = 0;
-        requestStream();
-      } else {
-        const p = peers.get(room.host);
-        if (p) p.previousVideo = null;
-        if (!p || !inform(p, { type: 'requestQuality', choice: k })) requestStream();
-      }
-      paintQuality();
-      modal.close();
-      reveal();
-    };
-  if ($('useSample'))
-    $('useSample').onclick = () => {
-      modal.close();
-      useCopy(null, latest);
-    };
+  closeQuality();
+  reveal();
 }

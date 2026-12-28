@@ -84,6 +84,7 @@ function error(text) {
 }
 function dialog(title, html) {
   $('modalTitle').textContent = title;
+  closeQuality();
   $('panel').innerHTML = html;
   $('error').textContent = '';
   if (!modal.open) modal.showModal();
@@ -133,7 +134,7 @@ $('network').onclick = () => checkServer(true);
 $('guide').onclick = () => {
   dialog(
     'How it works',
-    '<b>Start watching</b><p>Choose a video or try the silent sample. Keep the host tab visible. If your browser cannot play the file, try local conversion.</p><b>Invite someone</b><p>Open Invite and send the code or QR link privately. Anyone with the code can join until you lock the room in People.</p><b>Adjust playback</b><p>Choose Auto, 720p or 1080p in the player. Use the headphones for audio language. CC lists embedded subtitles and lets you add a file. Select a track and choose Share with room to send it to viewers. If your network blocks direct video, open the same file on the second device.</p><p>The room service handles playback details, chat and optional shared subtitles. Video and voice travel directly between browsers.</p>' +
+    '<b>Start watching</b><p>Choose a video or try the silent sample. Keep the host tab visible. If your browser cannot play the file, try local conversion.</p><b>Invite someone</b><p>Open Invite and send the code or QR link privately. Anyone with the code can join until you lock the room in People.</p><b>Adjust playback</b><p>Choose Auto, 720p or 1080p in the player. Use the headphones for audio language. CC lists embedded subtitles and lets you add a file. Host subtitles start automatically for everyone. Tap Fit to fill the screen. Double-tap either side to skip five seconds, or use the arrow keys to seek and adjust volume. In People, the host can give one guest playback control. If your network blocks direct video, open the same file on the second device.</p><p>The room service handles playback details, chat and shared subtitle text. Video and voice travel directly between browsers.</p>' +
       btn('got', 'Got it', 'Check')
   );
   $('got').onclick = () => modal.close();
@@ -149,9 +150,25 @@ function nickname() {
 function choose(cb) {
   const input = $('picker');
   input.value = '';
-  input.onchange = () => {
+  input.onchange = async () => {
     const f = input.files[0];
-    if (f) cb(f);
+    if (!f) return;
+    const session = room;
+    try {
+      const media = await prepareDownload(f);
+      if (session !== room) return;
+      if (downloadInfo.has(media))
+        toast(
+          'Only downloaded video data is available. Reopen the file after the download finishes.'
+        );
+      cb(media);
+    } catch (err) {
+      error(
+        err.name === 'Error'
+          ? err.message
+          : 'The file changed during reading. Finish the download and open it again.'
+      );
+    }
   };
   input.click();
 }
@@ -164,8 +181,8 @@ function createDialog(file = null, nicknameValue = name, titleValue = '') {
       field('roomTitle', 'Room name', 'Movie night') +
       '<button id="file" class="file">' +
       icon('Upload') +
-      '<span id="selected">Choose a video</span><small>MP4, WebM, MKV, MOV, AVI and more</small></button>' +
-      '<small id="trackNotice" class="fine" hidden>Audio and subtitle tracks are detected on this device when playback loads. First use downloads a 32 MB engine.</small>' +
+      '<span id="selected">Choose a video</span><small>MP4, MKV, WebM, .crdownload and more</small></button>' +
+      '<small id="trackNotice" class="fine" hidden>Text subtitles start automatically for everyone. The room server receives the selected captions. First use downloads a 32 MB media engine.</small>' +
       '<button id="prepare" class="quiet" hidden>Convert video or fix missing audio</button>' +
       btn('demo', 'Use sample video · 30s', 'CirclePlay', 'outline') +
       btn('submit', 'Create room', 'Plus')
@@ -177,7 +194,9 @@ function createDialog(file = null, nicknameValue = name, titleValue = '') {
     selected = f;
     $('selected').textContent = f === sampleFile ? 'Orbit.mp4 · Sample' : f.name;
     $('trackNotice').hidden = $('prepare').hidden = f === sampleFile;
-    $('error').textContent = '';
+    $('error').textContent = downloadInfo.has(f)
+      ? 'Playback depends on the data already downloaded.'
+      : '';
   }
   if (file) pick(file);
   $('file').onclick = () => choose(pick);
@@ -243,11 +262,13 @@ $('create').onclick = () => createDialog();
 $('cc').onclick = captionDialog;
 $('audioLanguage').onclick = audioDialog;
 watchAudio();
-$('streamFact').onclick = $('quality').onclick = qualityDialog;
+initPlayer();
 $('textPicker').onchange = loadSidecar;
 adjustFont(localStorage.captionSize || 'Medium');
 setInterval(() => {
   if (room) {
+    refreshCaptionWindow();
+    publishSelection();
     renderCaptions();
     if (v.srcObject) clock();
   }
@@ -324,7 +345,8 @@ function enter(data) {
   quality = 'auto';
   qualityChosen = false;
   localMuted = false;
-  if (speaker) speaker.gain.value = 1;
+  if (!deviceVolume) deviceVolume = 1;
+  if (speaker) speaker.gain.value = host() ? deviceVolume : 0;
   mediaId = '';
   retryCount = 0;
   locked = false;
@@ -337,6 +359,7 @@ function enter(data) {
   $('linkState').textContent = host() ? 'Hosting' : 'In room · connecting video';
   $('change').hidden = $('lock').hidden = $('play').hidden = !host();
   $('resync').hidden = !!host();
+  $('controlTip').hidden = !host();
   $('seek').disabled = !host();
   $('start').hidden = !host();
   $('chats').replaceChildren();
@@ -431,6 +454,7 @@ function applyPlayback(s) {
     resetMedia();
     localMode = false;
     $('localFile').hidden = !!s.sample;
+    $('localFile').textContent = s.sample ? 'Local sample' : 'Open same file';
     if (s.sample) useCopy(null, s);
     else requestStream();
   }
@@ -438,6 +462,7 @@ function applyPlayback(s) {
     v.pause();
     return;
   }
+  updateTransport();
   sync();
 }
 async function useCopy(f, state) {
@@ -471,17 +496,19 @@ async function useCopy(f, state) {
   }
 }
 $('localFile').onclick = () =>
-  choose(async (f) => {
-    try {
-      const state = latest;
-      if (!state || f.size !== state.size)
-        throw Error('Choose the same file as the host. This file has a different size.');
-      await inspect(f);
-      await useCopy(f, state);
-    } catch (e) {
-      error(e.message);
-    }
-  });
+  latest?.sample
+    ? useCopy(null, latest)
+    : choose(async (f) => {
+        try {
+          const state = latest;
+          if (!state || f.size !== state.size)
+            throw Error('Choose the same file as the host. This file has a different size.');
+          await inspect(f);
+          await useCopy(f, state);
+        } catch (e) {
+          error(e.message);
+        }
+      });
 function blockedStream() {
   clearTimeout(repair);
   if (latest?.sample && !localMode) {
@@ -611,6 +638,7 @@ async function signal(id, data) {
   }
 }
 function resetMedia() {
+  resetPlayerUI();
   clearTracks();
   mediaToken++;
   if (v.srcObject) v.srcObject = null;
@@ -622,6 +650,7 @@ function resetMedia() {
   objectURL = null;
   $('clock').textContent = '0:00 / 0:00';
   $('seek').value = 0;
+  drawProgress();
   $('filename').textContent = '';
   $('notice').textContent = '';
 }
@@ -723,11 +752,13 @@ function clock() {
   if (!Number.isFinite(dur)) return;
   $('seek').max = dur;
   if (!seeking) $('seek').value = playbackTime();
-  $('clock').textContent = time(playbackTime()) + ' / ' + time(dur);
+  if (!seeking) {
+    $('clock').textContent = time(playbackTime()) + ' / ' + time(dur);
+    drawProgress();
+  }
 }
 function updateButtons() {
-  $('play').innerHTML = icon(v.paused ? 'Play' : 'Pause');
-  $('start').hidden = !host() || !v.paused;
+  updateTransport();
   const mutedHere = host() ? localMuted : v.muted;
   $('mute').innerHTML = icon(mutedHere ? 'VolumeX' : 'Volume2');
   $('mute').title = mutedHere ? 'Enable sound' : 'Mute';
@@ -738,9 +769,9 @@ let hiding,
 function reveal() {
   $('stage').classList.remove('hide');
   clearTimeout(hiding);
-  if (!v.paused)
+  if (!roomPaused())
     hiding = setTimeout(() => {
-      if (!v.paused && !seeking) $('stage').classList.add('hide');
+      if (!roomPaused() && !seeking && $('qualityOptions').hidden) $('stage').classList.add('hide');
     }, 3100);
 }
 for (const event of [
@@ -755,6 +786,7 @@ for (const event of [
 ]) {
   v.addEventListener(event, () => {
     if (!room) return;
+    if (event === 'loadedmetadata' || event === 'canplay') measureVideo();
     if (v.srcObject) {
       if (event === 'playing' || event === 'canplay') {
         mediaArrived();
@@ -779,38 +811,25 @@ for (const event of [
 }
 v.onerror = () => {
   if (room && v.getAttribute('src')) {
-    $('notice').textContent = 'Video decoding stopped. Try converting the file in Create room.';
+    $('notice').textContent = downloadInfo.has(playerFile)
+      ? 'The download is incomplete or changed. Reopen the completed file.'
+      : 'Video decoding stopped. Try converting the file in Create room.';
     send('ready', { ready: false });
   }
 };
 v.ontimeupdate = clock;
-$('stage').onpointermove = reveal;
-function toggle() {
-  if (!host()) return;
-  unlockAudio();
-  if (v.paused) v.play().catch(() => error('Could not play the video. Try converting it first.'));
-  else v.pause();
-}
-v.onclick = () => {
-  if ($('stage').classList.contains('hide')) {
-    reveal();
-    return;
-  }
-  if (host()) toggle();
-  else {
-    reveal();
-    if (v.srcObject) v.play().catch(() => {});
-    else sync(true);
-  }
-};
 $('start').onclick = $('play').onclick = toggle;
 $('mute').onclick = () => {
+  if (!deviceVolume) {
+    deviceVolume = 1;
+    v.volume = 1;
+  }
   if (host()) {
     unlockAudio();
     setMonitorMuted(!localMuted);
   } else {
     v.muted = guestMuted = !v.muted;
-    if (speaker) speaker.gain.value = guestMuted ? 0 : 1;
+    if (speaker) speaker.gain.value = guestMuted ? 0 : deviceVolume;
     if (audioCtx) audioCtx.resume().catch(() => {});
     if (v.srcObject) v.play().catch(() => {});
   }
@@ -820,11 +839,13 @@ $('mute').onclick = () => {
 $('seek').oninput = () => {
   seeking = true;
   reveal();
-  $('clock').textContent = time(+$('seek').value) + ' / ' + time(v.duration);
+  drawProgress();
+  $('clock').textContent =
+    time(+$('seek').value) + ' / ' + time(host() ? v.duration : latest?.duration);
 };
 $('seek').onchange = () => {
   seeking = false;
-  if (host()) v.currentTime = Number($('seek').value);
+  transport('seek', Number($('seek').value));
   reveal();
 };
 $('resync').onclick = () => {
@@ -865,15 +886,6 @@ document.onfullscreenchange = () => {
   $('fullscreen').innerHTML = icon(document.fullscreenElement ? 'Minimize' : 'Maximize');
 };
 $('fullscreen').onclick = full;
-document.onkeydown = (e) => {
-  if (!room || modal.open || ['INPUT', 'BUTTON'].includes(e.target.tagName)) return;
-  if (e.key === ' ') {
-    e.preventDefault();
-    toggle();
-  }
-  if (e.key === 'Escape' && $('stage').classList.contains('expanded')) full();
-  if (e.key.toLowerCase() === 'f') full();
-};
 document.onvisibilitychange = () => {
   if (room && !document.hidden) {
     keepAwake();
@@ -884,6 +896,16 @@ document.onvisibilitychange = () => {
 };
 
 function roster(m) {
+  const hadControl = canControl();
+  room.controller = m.controller;
+  room.controlVersion = m.controlVersion;
+  if (!host() && hadControl !== canControl()) {
+    toast(
+      canControl() ? 'You can now play, pause and seek.' : 'Playback control returned to the host.'
+    );
+    reveal();
+  }
+  updateTransport();
   voiceRoster(m.people);
   const wasAway = away;
   away = m.away;
@@ -912,7 +934,12 @@ function roster(m) {
       person = tag('div', 'person', '');
     person.append(
       tag('b', '', p.name + (p.id === room.id ? ' (you)' : '')),
-      tag('small', '', (p.host ? 'Host · ' : '') + (p.ready ? 'Ready' : 'Connecting'))
+      tag(
+        'small',
+        '',
+        (p.host ? 'Host · ' : p.id === room.controller ? 'Controls playback · ' : '') +
+          (p.ready ? 'Ready' : 'Connecting')
+      )
     );
     e.append(tag('div', 'avatar', Array.from(p.name)[0].toUpperCase()), person);
     if (p.voice) {
@@ -922,6 +949,18 @@ function roster(m) {
       e.append(badge);
     }
     if (host() && !p.host) {
+      const granted = room.controller === p.id;
+      const control = tag(
+        'button',
+        'delegate',
+        granted ? 'Take back' : room.controller ? 'Transfer' : 'Give control'
+      );
+      control.setAttribute('aria-pressed', String(granted));
+      control.title = granted
+        ? 'Take control back from ' + p.name
+        : 'Share playback with ' + p.name;
+      control.onclick = () => send('delegate', { to: granted ? null : p.id });
+      e.append(control);
       const b = tag('button', 'plain', '');
       b.innerHTML = icon('UserRoundX');
       b.title = 'Remove ' + p.name;
@@ -1132,7 +1171,11 @@ function voicePeer(id) {
   };
   calls.set(id, c);
   pc.ontrack = (e) => {
-    elem.srcObject = e.streams[0];
+    if (e.track.kind !== 'audio') {
+      e.track.stop();
+      return;
+    }
+    elem.srcObject = new MediaStream([e.track]);
     elem.play().catch(() => toast('Tap the page to hear voice chat.'));
   };
   pc.onicecandidate = (e) => {
@@ -1153,6 +1196,7 @@ async function call(id) {
   c.tell({ sdp: c.pc.localDescription });
 }
 async function audioSignal(id, data) {
+  if (data?.sdp?.sdp && /^m=video\s/m.test(data.sdp.sdp)) return;
   if (!microphone || !voiceGroup.has(id) || !data) return;
   const offer = data.sdp?.type === 'offer';
   if (offer && id >= room.id) return;

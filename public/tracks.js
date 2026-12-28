@@ -11,7 +11,8 @@ function newTracks() {
   return {
     file: null,
     worker: null,
-    reader: null,
+    captionRequest: 0,
+    cache: new Map(),
     audio: [],
     subtitles: [],
     pick: -1,
@@ -40,7 +41,6 @@ function trackLabel(track, n) {
 }
 function clearTracks() {
   movieTracks.worker?.terminate();
-  movieTracks.reader?.terminate();
   clearMovieAudio();
   movieTracks = newTracks();
   for (const id of captionTracks.keys())
@@ -71,6 +71,10 @@ function startTracks(movie) {
     worker.onerror = () => failed('This device could not read the embedded tracks.');
     worker.onmessage = ({ data }) => {
       if (state !== movieTracks) return;
+      if (data.kind === 'caption') {
+        finishCaption(state, data);
+        return;
+      }
       if (data.kind === 'audio') {
         try {
           decodedAudio(data);
@@ -92,6 +96,12 @@ function startTracks(movie) {
         list.push(t);
       }
       state.status = '';
+      const supported = state.subtitles.filter((t) => !bitmapSubs.has(t.codec));
+      const auto =
+        supported.find((t) => t.primary && !t.forced) ||
+        supported.find((t) => !t.forced) ||
+        supported[0];
+      if (host() && !captionTouched && auto) chooseEmbedded(auto, true);
       updateTrackUI();
       publishAudio();
       if (state.audio.length > 1 || state.subtitles.length) {
@@ -109,54 +119,67 @@ function startTracks(movie) {
     failed('Your browser could not scan the video.');
   }
 }
+// Reuse the file's initialized media engine. Keep overlapping 90-second
+// windows so that a long movie can start captioning without a full scan.
 function cancelCaptionRead() {
-  movieTracks.reader?.terminate();
-  movieTracks.reader = null;
+  movieTracks.captionRequest++;
   movieTracks.pending = null;
+  movieTracks.wanted = null;
 }
-function chooseEmbedded(t) {
+function chooseEmbedded(t, automatic = false) {
   cancelCaptionRead();
+  if (!automatic) captionTouched = true;
+  movieTracks.wanted = t;
+  refreshCaptionWindow();
+  trackList();
+}
+function refreshCaptionWindow() {
   const state = movieTracks,
-    key = 'embedded-' + t.id;
-  captionTouched = true;
-  if (captionTracks.has(key)) {
-    chosenTrack = key;
-    renderCaptions();
-    trackList();
+    t = state.wanted;
+  if (!t || !state.worker || state.pending != null || v.seeking) return;
+  const time = Math.max(0, v.currentTime || 0);
+  const start = Math.max(0, 45 * Math.floor(time / 45) - 20);
+  const key = 'embedded-' + t.id,
+    cached = captionTracks.get(key);
+  if (
+    chosenTrack === key &&
+    (cached?.start === start || (cached && time >= cached.start && cached.start + 90 >= v.duration))
+  )
+    return;
+  const request = ++state.captionRequest;
+  state.pending = t.id;
+  const prior = state.cache.get(t.id + '-' + start);
+  if (prior) {
+    activateWindow(state, t, prior);
     return;
   }
-  state.pending = t.id;
-  trackList();
-  function finish(message) {
-    if (state !== movieTracks || state.pending !== t.id) return;
+  state.worker.postMessage({ kind: 'caption', id: t.id, at: start, request });
+}
+function finishCaption(state, data) {
+  if (state !== movieTracks || state.captionRequest !== data.request || state.pending !== data.id)
+    return;
+  if (data.failure) {
     cancelCaptionRead();
     trackList();
-    if (message) {
-      if ($('trackList') && modal.open) error(message);
-      else toast(message);
-    }
+    toast(data.failure);
+    return;
   }
-  try {
-    const reader = (state.reader = new Worker('/tracks-worker.js'));
-    reader.onerror = () => finish('Could not read this subtitle track.');
-    reader.onmessage = ({ data }) => {
-      if (state !== movieTracks || state.reader !== reader) return;
-      if (data.failure) {
-        finish(data.failure);
-        return;
-      }
-      try {
-        const text = new TextDecoder().decode(data.bytes);
-        setTrack(key, t.label, text, true);
-        finish();
-      } catch {
-        finish('No readable text found. Try an external SRT or WebVTT file.');
-      }
-    };
-    reader.postMessage({ kind: 'caption', id: t.id, file: state.file });
-  } catch {
-    finish('Could not start subtitle extraction.');
-  }
+  const t = state.wanted;
+  const text = new TextDecoder().decode(data.bytes) || 'WEBVTT\n';
+  const track = { name: t.label, text, cues: parseCaptions(text), start: data.at };
+  state.cache.set(t.id + '-' + data.at, track);
+  if (state.cache.size > 6) state.cache.delete(state.cache.keys().next().value);
+  activateWindow(state, t, track);
+}
+function activateWindow(state, t, track) {
+  const key = 'embedded-' + t.id;
+  if (chosenTrack !== key) captionOffset = 0;
+  captionTracks.set(key, track);
+  chosenTrack = key;
+  state.pending = null;
+  renderCaptions();
+  trackList();
+  publishSelection();
 }
 function addEmbeddedChoices(list) {
   const state = movieTracks,
@@ -164,8 +187,8 @@ function addEmbeddedChoices(list) {
   if (!hint) return;
   hint.textContent =
     state.status ||
-    (state.pending != null
-      ? 'Reading subtitles on this device…'
+    (state.pending != null && chosenTrack !== 'embedded-' + state.pending
+      ? 'Loading captions…'
       : state.subtitles.some((t) => bitmapSubs.has(t.codec))
         ? 'Image subtitles require a separate text file.'
         : state.subtitles.length
@@ -173,7 +196,7 @@ function addEmbeddedChoices(list) {
           : state.file
             ? 'No embedded subtitles found.'
             : !host() && !localMode
-              ? 'The host can share a subtitle track with the room.'
+              ? 'Host subtitles appear here automatically.'
               : '');
   hint.hidden = !hint.textContent;
   for (const t of state.subtitles) {
@@ -181,7 +204,12 @@ function addEmbeddedChoices(list) {
     const item = tag(
       'button',
       'track',
-      t.label + (bitmap ? ' · Image' : state.pending === t.id ? ' · Reading…' : '')
+      t.label +
+        (bitmap
+          ? ' · Image'
+          : state.pending === t.id && chosenTrack !== 'embedded-' + t.id
+            ? ' · Loading…'
+            : '')
     );
     item.disabled = bitmap;
     item.setAttribute('aria-pressed', String(chosenTrack === 'embedded-' + t.id));

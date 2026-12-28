@@ -1,7 +1,7 @@
 'use strict';
 // Keep the source in WORKERFS. Only the output is materialized in browser memory.
 self.onmessage = async (event) => {
-  const { file, mode } = event.data;
+  const { file, mode, partial } = event.data;
   let phase = 'engine';
   try {
     importScripts('/engine/ffmpeg-core.js');
@@ -28,6 +28,7 @@ self.onmessage = async (event) => {
       'error',
       '-protocol_whitelist',
       'file',
+      ...(partial ? ['-fflags', '+discardcorrupt'] : []),
       '-i',
       '/input/' + source,
       '-map',

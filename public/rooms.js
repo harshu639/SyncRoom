@@ -109,7 +109,7 @@ class RoomLink {
     this.schedule(25);
   }
   apply(d) {
-    const signature = JSON.stringify([d.away, d.locked, d.people]);
+    const signature = JSON.stringify([d.away, d.locked, d.controller, d.controlVersion, d.people]);
     if (this.roster !== signature || this.lost) {
       this.roster = signature;
       roster(d);
@@ -117,6 +117,7 @@ class RoomLink {
     this.lost = false;
     for (const e of d.events) {
       if (e.index <= this.cursor) continue;
+      if (e.type === 'transport') applyGuestCommand(e, d.now);
       if (e.type === 'chat') chat(e);
       if (e.type === 'reaction') fly(e.text);
       if (e.type === 'signal') {

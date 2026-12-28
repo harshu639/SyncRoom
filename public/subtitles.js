@@ -67,7 +67,9 @@ let captionTracks = new Map(),
   chosenTrack = '',
   captionOffset = 0,
   sharedTrack = null,
-  sharedLocalTrack = null,
+  publishedTrack = null,
+  publishing = false,
+  retryCaptionAt = 0,
   fetchingCaption = '',
   captionVersion = 0,
   captionTouched = false;
@@ -82,11 +84,12 @@ function renderCaptions() {
 }
 function setTrack(id, name, text, activate) {
   const cues = parseCaptions(text);
-  if (!cues.length) throw Error('No timed text found. Choose a valid SRT, VTT, ASS or SSA file.');
+  if (id !== 'room' && !cues.length)
+    throw Error('No timed text found. Choose a valid SRT, VTT, ASS or SSA file.');
   captionTracks.set(id, { name, text, cues });
   if (activate) {
+    if (id !== chosenTrack || id !== 'room') captionOffset = 0;
     chosenTrack = id;
-    captionOffset = 0;
   }
   renderCaptions();
 }
@@ -95,22 +98,25 @@ function resetCaptions(sample) {
   fetchingCaption = '';
   captionTouched = false;
   sharedTrack = null;
-  sharedLocalTrack = null;
+  publishedTrack = null;
+  publishing = false;
+  retryCaptionAt = 0;
   chosenTrack = '';
   captionTracks.clear();
   captionOffset = 0;
   $('captionText').textContent = '';
   $('cc').setAttribute('aria-pressed', 'false');
-  if (sample) setTrack('demo', 'Orbit · English', demoText, false);
+  if (sample && host()) setTrack('demo', 'Orbit · English', demoText, true);
   if ($('trackList') && modal.open) modal.close();
 }
 async function receiveCaptions(meta) {
-  if (!room || !mediaId) return;
+  if (!room || !mediaId || host()) return;
   if (!meta || meta.mediaId !== mediaId) {
+    fetchingCaption = '';
     if (sharedTrack) {
       captionTracks.delete('room');
       sharedTrack = null;
-      sharedLocalTrack = null;
+
       if (chosenTrack === 'room') chosenTrack = '';
       renderCaptions();
       trackList();
@@ -118,11 +124,6 @@ async function receiveCaptions(meta) {
     return;
   }
   if (meta.id === sharedTrack?.id || fetchingCaption === meta.id) return;
-  if (host()) {
-    sharedTrack = meta;
-    trackList();
-    return;
-  }
   const ticket = captionVersion;
   fetchingCaption = meta.id;
   try {
@@ -131,7 +132,6 @@ async function receiveCaptions(meta) {
     setTrack('room', meta.name, result.text, !captionTouched || chosenTrack === 'room');
     sharedTrack = meta;
     trackList();
-    toast('Host subtitles available');
   } catch (e) {
     if (ticket === captionVersion) toast(e.message);
   } finally {
@@ -155,6 +155,7 @@ function trackList() {
       $('error').textContent = '';
       chosenTrack = id;
       captionTouched = true;
+      publishSelection();
       renderCaptions();
       trackList();
     };
@@ -168,71 +169,94 @@ function trackList() {
       'aria-pressed',
       String((localStorage.captionSize || 'Medium') === size)
     );
-  $('shareCaptions').hidden =
-    sharedLocalTrack === captionTracks.get(chosenTrack) ||
-    !host() ||
-    !chosenTrack ||
-    chosenTrack === 'demo' ||
-    movieTracks.pending != null;
-  $('unshareCaptions').hidden = !host() || !sharedTrack;
-  $('sharingNow').hidden = !host() || !sharedTrack;
-  $('sharingNow').textContent = sharedTrack
-    ? 'Sharing ' + sharedTrack.name + ' with this room.'
-    : '';
-  $('captionPrivacy').hidden =
-    !host() || (!sharedTrack && (!chosenTrack || chosenTrack === 'demo'));
+  $('captionPrivacy').hidden = !host();
 }
 function adjustFont(size) {
   localStorage.captionSize = size;
   $('stage').style.setProperty(
     '--subsize',
-    { Small: '3.35cqw', Medium: '4.2cqw', Large: '5.4cqw' }[size] || '4.2cqw'
+    { Small: '1.85cqw', Medium: '2.45cqw', Large: '3.05cqw' }[size] || '2.45cqw'
   );
 }
-async function shareCaption(remove) {
-  const track = captionTracks.get(chosenTrack);
-  if (!room || !host() || (!remove && !track)) return;
-  const ticket = captionVersion;
-  const b = $(remove ? 'unshareCaptions' : 'shareCaptions');
-  b.disabled = true;
+function vttStamp(t) {
+  const ms = Math.round(t * 1000);
+  return (
+    [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60]
+      .map((n) => String(n).padStart(2, '0'))
+      .join(':') +
+    '.' +
+    String(ms % 1000).padStart(3, '0')
+  );
+}
+// Keep large external files local and relay just the relevant dialogue.
+function captionPayload(track, time) {
+  if (!track) return null;
+  track.large ??= new Blob([track.text]).size > 480000;
+  if (!track.large) return track;
+  const start = Math.floor(time / 45) * 45;
+  if (track.slice?.start === start) return track.slice;
+  const cues = track.cues.filter((c) => c.b >= start - 65 && c.a <= start + 115);
+  let text = 'WEBVTT\n\n';
+  for (const c of cues)
+    text +=
+      vttStamp(c.a) +
+      ' --> ' +
+      vttStamp(c.b) +
+      '\n' +
+      c.line.replaceAll('&', '&amp;').replaceAll('<', '&lt;') +
+      '\n\n';
+  return (track.slice = { name: track.name, text, start });
+}
+async function publishSelection() {
+  if (
+    !host() ||
+    !mediaId ||
+    !socket?.id ||
+    publishing ||
+    Date.now() < retryCaptionAt ||
+    v.readyState < 1
+  )
+    return;
+  const track = captionPayload(captionTracks.get(chosenTrack), v.currentTime);
+  if (track === publishedTrack) return;
+  const version = captionVersion;
+  publishing = true;
   try {
-    if (!remove && new Blob([track.text]).size > 524288)
-      throw Error('Shared captions are limited to 512 KB. You can still watch locally.');
-    const out = await roomRequest({
+    await roomRequest({
       ...socket.id,
       type: 'shareText',
       mediaId,
       filename: track?.name,
-      text: remove ? null : track.text,
+      text: track?.text ?? null,
     });
-    if (ticket !== captionVersion) return;
-    sharedTrack = out.caption;
-    sharedLocalTrack = remove ? null : track;
-    trackList();
-    $('error').textContent = remove
-      ? 'Subtitle sharing stopped.'
-      : 'Subtitles shared with this room.';
+    if (version !== captionVersion) return;
+    publishedTrack = track;
+    retryCaptionAt = 0;
   } catch (e) {
-    error(e.message);
+    if (version !== captionVersion) return;
+    retryCaptionAt = Date.now() + (e.status === 409 ? 450 : 5000);
+    if (e.status !== 409) toast('Could not share captions. Retrying…');
   } finally {
-    b.disabled = false;
+    if (version === captionVersion) publishing = false;
   }
 }
 function captionDialog() {
   dialog(
     'Subtitles',
     '<p id="embeddedHint" class="fine" role="status"></p><div id="trackList"></div>' +
-      btn('addText', 'Open subtitle file', 'FolderOpen', 'outline') +
+      btn(
+        'addText',
+        host() ? 'Open and share subtitle file' : 'Open subtitle file',
+        'FolderOpen',
+        'outline'
+      ) +
       '<p class="fine">SRT, VTT, ASS or SSA · UTF-8 text</p>' +
       '<div id="captionTuning"><label>Text size</label><div class="levels">' +
       ['Small', 'Medium', 'Large']
         .map((size) => '<button class="outline" id="font' + size + '">' + size + '</button>')
         .join('') +
       '</div><div class="offsetRow"><span>Delay</span><button id="earlier" class="outline" aria-label="Show earlier">−</button><b id="delayValue"></b><button id="later" class="outline" aria-label="Show later">+</button></div></div>' +
-      btn('shareCaptions', 'Share with room', 'Share2') +
-      '<p id="sharingNow" class="fine" hidden></p>' +
-      btn('unshareCaptions', 'Stop sharing', null, 'outline') +
-      '<p class="fine" id="captionPrivacy">Sharing sends the selected text to the room server. Viewers can keep a copy. Your timing and size stay local.</p>'
+      '<p class="fine" id="captionPrivacy">Your selected subtitle text is shared automatically through the room server. Choose Off to stop sharing. Size and delay stay local.</p>'
   );
   $('addText').onclick = () => {
     $('textPicker').value = '';
@@ -252,8 +276,7 @@ function captionDialog() {
       renderCaptions();
       trackList();
     };
-  $('shareCaptions').onclick = () => shareCaption(false);
-  $('unshareCaptions').onclick = () => shareCaption(true);
+
   trackList();
 }
 async function loadSidecar() {
@@ -267,6 +290,7 @@ async function loadSidecar() {
     cancelCaptionRead();
     setTrack('local', f.name, data, true);
     captionTouched = true;
+    publishSelection();
     $('error').textContent = '';
     trackList();
   } catch (e) {

@@ -28,6 +28,7 @@ test('service check and every asset used by the app', async () => {
   for (const f of [
     '/',
     '/app.js',
+    '/player.js',
     '/qr.js',
     '/rooms.js',
     '/assets/orbit.webp',
@@ -113,7 +114,7 @@ test('concurrent joins, lock, guest removal and host expiry', async () => {
   await env.DB.prepare('UPDATE rooms SET expires=0 WHERE code=?').bind(h.code).run();
   await post({ ...h, type: 'poll' }, 404);
 });
-test('subtitle sharing is host-only, optional, isolated and bound to one movie', async () => {
+test('subtitle sharing is host-only, isolated and bound to one movie', async () => {
   const h = await create(),
     g = await join(h.code),
     stranger = await create();
@@ -142,4 +143,65 @@ test('subtitle sharing is host-only, optional, isolated and bound to one movie',
   await poll(h, { type: 'sync', seq: 2, state: { ...state, mediaId: 'next' } });
   assert.equal((await poll(g)).caption, null);
   await post({ ...g, ...request }, 404);
+});
+
+test('Only the host can delegate to one current friend, revoke and transfer playback', async () => {
+  const h = await create(),
+    a = await join(h.code),
+    b = await join(h.code);
+  const state = {
+    file: 'test.mp4',
+    mediaId: 'clip',
+    duration: 30,
+    size: 500,
+    position: 0,
+    playing: false,
+  };
+  let hs = 0,
+    as = 0,
+    bs = 0;
+  const delegate = async (to) => poll(h, { type: 'delegate', to, seq: ++hs });
+  const cmd = (action, version, value, seq) => ({
+    type: 'transport',
+    mediaId: 'clip',
+    action,
+    controlVersion: version,
+    value,
+    seq,
+  });
+  const delivered = async () => (await poll(h)).events.filter((e) => e.type === 'transport');
+  await poll(h, { type: 'sync', seq: ++hs, state });
+  await poll(a, { type: 'delegate', seq: ++as, to: b.id }, cmd('play', 0, null, ++as));
+  assert.equal((await poll(h)).controller, null);
+  const first = await delegate(a.id);
+  assert.equal(first.controller, a.id);
+  const n = first.controlVersion;
+  await poll(b, cmd('pause', n, null, ++bs));
+  await poll(a, cmd('seek', n, 31, ++as), cmd('skip', n, 20, ++as), cmd('lock', n, null, ++as));
+  assert.equal((await delivered()).length, 0);
+  await poll(
+    a,
+    cmd('play', n, null, ++as),
+    cmd('pause', n, null, ++as),
+    cmd('seek', n, 12, ++as),
+    cmd('skip', n, -5, ++as)
+  );
+  assert.deepEqual(
+    (await delivered()).map((e) => e.action),
+    ['play', 'pause', 'seek', 'skip']
+  );
+  assert.equal((await poll(b)).events.length, 0);
+  const second = await delegate(b.id);
+  assert.equal(second.controller, b.id);
+  await poll(a, cmd('play', n, null, ++as), cmd('play', second.controlVersion, null, ++as));
+  await poll(b, cmd('play', n, null, ++bs), cmd('pause', second.controlVersion, null, ++bs));
+  assert.equal((await delivered()).length, 5);
+  assert.equal((await delegate(null)).controller, null);
+  await poll(b, cmd('play', second.controlVersion, null, ++bs));
+  assert.equal((await delivered()).length, 5);
+  await delegate(a.id);
+  await post({ ...a, type: 'leave' });
+  assert.equal((await poll(h)).controller, null);
+  await delegate(b.id);
+  assert.equal((await poll(h, { type: 'kick', seq: ++hs, to: b.id })).controller, null);
 });

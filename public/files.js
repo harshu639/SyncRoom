@@ -1,6 +1,77 @@
 'use strict';
+// Work with a local snapshot. Never rename, write to or resume a browser download.
+const downloadInfo = new WeakMap();
+async function prepareDownload(file) {
+  if (!/\.crdownload$/i.test(file.name)) return file;
+  if (!file.size) throw Error('This download is empty. Finish downloading and open it again.');
+  const header = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+  const ascii = String.fromCharCode(...header);
+  let name = file.name.replace(/\.crdownload$/i, '') || 'Partial download';
+  let ext = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
+  const mp4 = ['ftyp', 'moov', 'free', 'mdat', 'wide'].includes(ascii.slice(4, 8));
+  let partial = false,
+    missingIndex = false;
+  if (mp4) {
+    ext = 'mp4';
+    // Skip over media bytes using box sizes. A missing tail index cannot
+    // be replaced by changing the extension.
+    let at = 0,
+      moov = false;
+    for (let i = 0; at + 8 <= file.size && i < 128; i++) {
+      const view = new DataView(await file.slice(at, at + 16).arrayBuffer());
+      let size = view.getUint32(0);
+      const tag = view.getUint32(4);
+      if (size === 1) {
+        if (view.byteLength < 16) {
+          partial = true;
+          break;
+        }
+        size = Number(view.getBigUint64(8));
+      } else if (size === 0) size = file.size - at;
+      if (size < 8 || at + size > file.size) {
+        partial = true;
+        break;
+      }
+      if (tag === 0x6d6f6f76) moov = true;
+      at += size;
+    }
+    missingIndex = partial && !moov;
+  } else if (header[0] === 0x1a && header[1] === 0x45 && header[2] === 0xdf && header[3] === 0xa3) {
+    ext = ascii.includes('webm') ? 'webm' : 'mkv';
+  } else if (ascii.startsWith('RIFF') && ascii.slice(8, 11) === 'AVI') ext = 'avi';
+  else if (ascii.startsWith('OggS')) ext = 'ogv';
+  else if (ascii.startsWith('FLV')) ext = 'flv';
+  else if (header[0] === 0x47) ext = 'ts';
+  if (ext && !name.toLowerCase().endsWith('.' + ext)) name += '.' + ext;
+  const mime = {
+    mp4: 'video/mp4',
+    mov: 'video/quicktime',
+    webm: 'video/webm',
+    mkv: 'video/x-matroska',
+    avi: 'video/x-msvideo',
+    ogv: 'video/ogg',
+    ts: 'video/mp2t',
+    flv: 'video/x-flv',
+  };
+  const video = new File([file], name, {
+    type: mime[ext] || 'application/octet-stream',
+    lastModified: file.lastModified,
+  });
+  downloadInfo.set(video, { partial, missingIndex });
+  return video;
+}
+
 async function inspect(file) {
   if (!file?.size) throw Error('The selected file is empty.');
+  const download = downloadInfo.get(file);
+  if (download?.missingIndex)
+    throw Error(
+      'This download is missing the MP4 index. Finish downloading and reopen the completed file.'
+    );
+  if (download?.partial && file.size < 2147483648)
+    throw Error(
+      'Incomplete download. Try “Keep video, convert audio” to play the available part, or wait for the download to finish.'
+    );
   const probe = document.createElement('video'),
     url = URL.createObjectURL(file);
   probe.muted = true;
@@ -15,7 +86,14 @@ async function inspect(file) {
       };
       const t = setTimeout(() => end(Error('This video took too long to decode.')), 15000);
       probe.onloadeddata = () => end();
-      probe.onerror = () => end(Error('This browser could not decode the video.'));
+      probe.onerror = () =>
+        end(
+          Error(
+            download
+              ? 'The download may be incomplete. Try recovering the available video or reopen it after it finishes.'
+              : 'This browser could not decode the video.'
+          )
+        );
       probe.src = url;
     });
     if (
@@ -39,6 +117,12 @@ function stopConversion() {
   conversion = null;
 }
 function convertDialog(file, returnTo, done, reason = '') {
+  if (downloadInfo.get(file)?.missingIndex) {
+    error(
+      'This download is missing the MP4 index. Finish downloading and reopen the completed file.'
+    );
+    return;
+  }
   if (file.size >= 2147483648) {
     error('This video needs conversion and exceeds the 2 GB browser limit. Try a compatible MP4.');
     return;
@@ -77,7 +161,11 @@ function convertDialog(file, returnTo, done, reason = '') {
     worker.onmessage = async ({ data }) => {
       if (conversion !== worker) return;
       if (data.failure) {
-        fail(data.failure);
+        fail(
+          downloadInfo.has(file)
+            ? 'This partial file could not be recovered. Finish downloading the video, then open it again.'
+            : data.failure
+        );
         return;
       }
       if ('pct' in data) {
@@ -98,7 +186,7 @@ function convertDialog(file, returnTo, done, reason = '') {
         fail('This video codec is unsupported. Try full conversion to MP4.');
       }
     };
-    worker.postMessage({ file, mode });
+    worker.postMessage({ file, mode, partial: downloadInfo.has(file) });
   }
   $('doConvert').onclick = () => begin('full');
   $('doRemux').onclick = () => begin('remux');

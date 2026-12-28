@@ -50,7 +50,7 @@ function scan() {
 function readTrack(kind, id, at) {
   if (!Number.isSafeInteger(id) || id < 0) throw Error('Bad track number');
   const audio = kind === 'audio';
-  if (audio && (!Number.isSafeInteger(at) || at < 0)) throw Error('Bad timestamp');
+  if (!Number.isSafeInteger(at) || at < 0) throw Error('Bad timestamp');
   const path = audio ? '/block.pcm' : '/captions.srt';
   engine.reset();
   try {
@@ -59,7 +59,8 @@ function readTrack(kind, id, at) {
       'error',
       '-protocol_whitelist',
       'file',
-      ...(audio ? ['-ss', String(at)] : []),
+      ...(at ? ['-ss', String(at)] : []),
+      ...(!audio ? ['-t', '90'] : []),
       '-i',
       source,
       '-map',
@@ -83,7 +84,7 @@ function readTrack(kind, id, at) {
             '-f',
             'f32le',
           ]
-        : ['-c:s', 'srt', '-fs', '3145728']),
+        : ['-c:s', 'srt', '-t', '90', '-output_ts_offset', String(at), '-fs', '3145728']),
       path
     );
     if (result !== 0 || engine.FS.stat(path).size >= 3145728) throw Error('Track unavailable.');
@@ -94,7 +95,7 @@ function readTrack(kind, id, at) {
     } catch {}
   }
 }
-self.onmessage = async ({ data: { kind, file, id, at } }) => {
+self.onmessage = async ({ data: { kind, file, id, at = 0, request } }) => {
   try {
     if (file) await openMovie(file);
     if (kind === 'scan') {
@@ -103,7 +104,7 @@ self.onmessage = async ({ data: { kind, file, id, at } }) => {
     }
     if (kind !== 'audio' && kind !== 'caption') throw Error('Unknown action.');
     const bytes = readTrack(kind, id, at);
-    postMessage({ kind, id, at, bytes }, [bytes.buffer]);
+    postMessage({ kind, id, at, request, bytes }, [bytes.buffer]);
   } catch {
     const failure =
       kind === 'scan'
@@ -111,6 +112,6 @@ self.onmessage = async ({ data: { kind, file, id, at } }) => {
         : kind === 'audio'
           ? 'Could not decode this audio track. Try another language or the original audio.'
           : 'Could not extract this subtitle track. Try another track or open a subtitle file.';
-    postMessage({ kind, id, at, failure });
+    postMessage({ kind, id, at, request, failure });
   }
 };
