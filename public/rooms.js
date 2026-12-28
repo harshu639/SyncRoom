@@ -118,7 +118,7 @@ class RoomLink {
     for (const e of d.events) {
       if (e.index <= this.cursor) continue;
       if (e.type === 'transport') applyGuestCommand(e, d.now);
-      if (e.type === 'chat') chat(e);
+      if (e.type === 'chat') chat(e, true);
       if (e.type === 'reaction') fly(e.text);
       if (e.type === 'signal') {
         const task = (this.signals.get(e.from) || Promise.resolve())

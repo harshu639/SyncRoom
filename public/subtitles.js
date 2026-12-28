@@ -244,20 +244,16 @@ function captionDialog() {
   dialog(
     'Subtitles',
     '<p id="embeddedHint" class="fine" role="status"></p><div id="trackList"></div>' +
-      btn(
-        'addText',
-        host() ? 'Open and share subtitle file' : 'Open subtitle file',
-        'FolderOpen',
-        'outline'
-      ) +
-      '<p class="fine">SRT, VTT, ASS or SSA · UTF-8 text</p>' +
-      '<div id="captionTuning"><label>Text size</label><div class="levels">' +
+      btn('addText', host() ? 'Add & share file' : 'Add subtitle file', 'FolderOpen', 'plain') +
+      '<details id="captionTuning"><summary>Size &amp; timing</summary><div class="levels" role="group" aria-label="Text size">' +
       ['Small', 'Medium', 'Large']
         .map((size) => '<button class="outline" id="font' + size + '">' + size + '</button>')
         .join('') +
-      '</div><div class="offsetRow"><span>Delay</span><button id="earlier" class="outline" aria-label="Show earlier">−</button><b id="delayValue"></b><button id="later" class="outline" aria-label="Show later">+</button></div></div>' +
-      '<p class="fine" id="captionPrivacy">Your selected subtitle text is shared automatically through the room server. Choose Off to stop sharing. Size and delay stay local.</p>'
+      '</div><div class="offsetRow"><span>Delay</span><button id="earlier" class="outline" aria-label="Show earlier">−</button><b id="delayValue"></b><button id="later" class="outline" aria-label="Show later">+</button></div></details>' +
+      '<p class="fine" id="captionPrivacy">Shared via the room server. Off stops sharing.</p>',
+    true
   );
+  $('addText').title = 'SRT, VTT, ASS or SSA · UTF-8';
   $('addText').onclick = () => {
     $('textPicker').value = '';
     $('textPicker').click();

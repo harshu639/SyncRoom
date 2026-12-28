@@ -62,15 +62,58 @@ function deliverySample(before, after) {
     receiving: decoded > 0,
   };
 }
+// Apply the same playout preference to the movie's audio and video.
+// Microphone audio uses a separate PC and must stay responsive.
+function bufferMovie(receiver, ms) {
+  if (!receiver) return false;
+  try {
+    if ('jitterBufferTarget' in receiver) {
+      receiver.jitterBufferTarget = ms;
+      return true;
+    }
+  } catch {}
+  try {
+    if ('playoutDelayHint' in receiver) {
+      receiver.playoutDelayHint = ms / 1000;
+      return true;
+    }
+  } catch {}
+  return false;
+}
+const movieBuffer = 180;
+function tuneMovie(p, report, sample) {
+  const prev = p.previousVideo;
+  if (!sample || !prev || !sample.receiving) return;
+  // Use time actually spent waiting, not the requested target, for subtitle sync.
+  const count = report.jitterBufferEmittedCount - prev.jitterBufferEmittedCount;
+  const wait = report.jitterBufferDelay - prev.jitterBufferDelay;
+  if (count > 0 && Number.isFinite(wait) && wait >= 0) {
+    const seconds = Math.min(0.75, wait / count);
+    p.bufferSeconds = 0.6 * (p.bufferSeconds ?? seconds) + 0.4 * seconds;
+  }
+  if (!p.bufferSupported) return;
+  const rough = sample.froze || report.jitter > 0.035 || sample.loss > 0.025;
+  const calm = !rough && report.jitter < 0.018 && sample.loss < 0.01;
+  p.rough = rough ? (p.rough || 0) + 1 : 0;
+  p.calm = calm ? (p.calm || 0) + 1 : 0;
+  // Avoid changing the target every poll, especially on isolated spikes.
+  const current = p.bufferMs ?? movieBuffer;
+  const next =
+    p.rough >= 2
+      ? Math.min(420, current + 120)
+      : p.calm >= 12
+        ? Math.max(movieBuffer, current - 60)
+        : current;
+  if (next === current) return;
+  p.rough = p.calm = 0;
+  p.bufferMs = next;
+  for (const receiver of p.pc.getReceivers()) bufferMovie(receiver, next);
+}
 async function reportDelivery(p) {
   if (p.readingStats || p.dc.readyState !== 'open') return;
-  if (
-    !latest?.playing ||
-    v.paused ||
-    document.hidden ||
-    qualityMode(p.limit, qualityChosen ? quality : null) !== 'auto'
-  ) {
+  if (!latest?.playing || v.paused || document.hidden) {
     p.previousVideo = null;
+    p.rough = p.calm = 0;
     return;
   }
   p.readingStats = true;
@@ -80,8 +123,10 @@ async function reportDelivery(p) {
     for (const r of stats.values()) {
       if (r.type !== 'inbound-rtp' || (r.kind || r.mediaType) !== 'video') continue;
       const sample = deliverySample(p.previousVideo, r);
+      tuneMovie(p, r, sample);
       p.previousVideo = r;
-      if (sample) inform(p, sample);
+      if (sample && qualityMode(p.limit, qualityChosen ? quality : null) === 'auto')
+        inform(p, sample);
       break;
     }
   } catch {
@@ -142,6 +187,45 @@ function setMonitorMuted(value) {
     v.muted = false;
   } else v.muted = value;
 }
+// Follow the decoded movie clock. In particular, avoid resampling a 24 fps
+// movie on an unrelated 30 Hz timer. At 50/60 fps keep every other frame.
+function frameDue(feed, time) {
+  const prev = feed.sourceTime;
+  feed.sourceTime = time;
+  const step = time - prev;
+  if (step === 0) return false;
+  if (step > 0 && step < 1 / 31 && time - feed.sentTime < 1 / 31) return false;
+  feed.sentTime = time;
+  return true;
+}
+function paceFeed(feed) {
+  let stopped = false,
+    callback,
+    lastFrame = -Infinity,
+    fallbackAfter = 150;
+  const available = typeof v.requestVideoFrameCallback === 'function';
+  function next(now, meta) {
+    if (stopped) return;
+    callback = v.requestVideoFrameCallback(next);
+    lastFrame = performance.now();
+    // Low frame rate videos may legitimately go half a second between paints.
+    const step = meta.mediaTime - feed.sourceTime;
+    if (step > 0) fallbackAfter = Math.min(1000, Math.max(150, step * 1500));
+    if (frameDue(feed, meta.mediaTime)) feed.draw(true);
+  }
+  if (available) callback = v.requestVideoFrameCallback(next);
+  // A paused movie needs a poster for new arrivals. Also cover browsers
+  // without frame callbacks and suspended callbacks in background tabs.
+  const timer = setInterval(() => {
+    if (available && performance.now() - lastFrame < fallbackAfter) return;
+    feed.draw();
+  }, 1000 / 30);
+  feed.stop = () => {
+    stopped = true;
+    clearInterval(timer);
+    if (callback != null) v.cancelVideoFrameCallback?.(callback);
+  };
+}
 const canvases = new Map();
 function getFeed(level) {
   if (canvases.has(level)) return canvases.get(level);
@@ -151,7 +235,8 @@ function getFeed(level) {
   canvas.width = box.width;
   canvas.height = box.height;
   const ctx = canvas.getContext('2d', { alpha: false });
-  const stream = canvas.captureStream(30);
+  // With no rate argument a new canvas paint triggers capture.
+  const stream = canvas.captureStream();
   const track = stream.getVideoTracks()[0];
   track.contentHint = 'motion';
   const feed = {
@@ -166,11 +251,10 @@ function getFeed(level) {
       feed.last = v.currentTime;
       feed.lastDraw = now;
       ctx.drawImage(v, box.x, box.y, box.w, box.h);
-      if (track.requestFrame) track.requestFrame();
     },
   };
   feed.draw(true);
-  feed.timer = setInterval(() => feed.draw(), 1000 / 30);
+  paceFeed(feed);
   canvases.set(level, feed);
   return feed;
 }
@@ -178,7 +262,7 @@ function releaseFeeds() {
   for (const [level, f] of canvases) {
     if ([...peers.values()].some((p) => p.sender?.track === f.track || p.changingTo === level))
       continue;
-    clearInterval(f.timer);
+    f.stop();
     f.track.stop();
     f.canvas.width = f.canvas.height = 1;
     canvases.delete(level);
@@ -325,6 +409,10 @@ async function monitorPeer(p) {
 }
 function acceptTracks(p, event) {
   if (peers.get(p.id) !== p || host() || localMode) return;
+  if (bufferMovie(event.receiver, p.bufferMs ?? movieBuffer)) {
+    p.bufferSupported = true;
+    p.bufferSeconds ??= movieBuffer / 1000;
+  }
   if (!p.incoming) {
     p.incoming = new MediaStream();
     v.muted = guestMuted;
@@ -416,10 +504,18 @@ function bindControls(p, dc) {
       paintQuality();
     }
     if (msg?.type === 'time' && msg.media === mediaId && Number.isFinite(msg.position)) {
+      const now = Date.now() + offset;
+      // A resume or seek must never rewind the clock by the buffer length.
+      if (
+        !p.time?.playing ||
+        !msg.playing ||
+        Math.abs(livePosition(p.time, now) - msg.position) > 0.7
+      )
+        p.playFrom = msg.position;
       p.time = {
         position: msg.position,
         playing: !!msg.playing,
-        stamp: Date.now() + offset,
+        stamp: now,
         duration: latest.duration,
       };
       p.timeReceived = Date.now();
@@ -444,7 +540,9 @@ function playbackTime() {
   if (!v.srcObject || host() || !room || !latest) return v.currentTime || 0;
   const p = peers.get(room.host);
   const snapshot = p?.time && Date.now() - p.timeReceived < 3800 ? p.time : latest;
-  return livePosition(snapshot, Date.now() + offset);
+  const wait = snapshot.playing ? (p?.bufferSeconds ?? 0) : 0;
+  const floor = snapshot === p?.time && snapshot.playing ? p.playFrom : 0;
+  return Math.max(floor || 0, livePosition(snapshot, Date.now() + offset) - wait);
 }
 function sendInstant() {
   if (!host() || !Number.isFinite(v.duration)) return;

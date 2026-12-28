@@ -1,4 +1,4 @@
-# SyncRoom Web 2.3
+# SyncRoom Web 2.4
 
 Watch a file from your laptop with someone on a phone. Both people use their browser. The host controls playback and can give one friend the same playback controls. The other person can pick stream quality, sound and subtitles independently.
 
@@ -38,7 +38,15 @@ Everyone sees a **Paused** badge when playback stops. The host and selected frie
 | Fit icon next to fullscreen | Toggle between the whole frame and a cropped, screen-filling view |
 | Space or F | Play or pause, or toggle fullscreen |
 
-Seeking and play or pause require playback control. Volume, fit, audio language and fullscreen are personal. Tap once to reveal the controls on a phone. **Join voice** requests only a microphone. The server blocks camera access. Video sharing comes from the movie you choose.
+Seeking and play or pause require playback control. Volume, fit, audio language and fullscreen are personal. Tap once to reveal the controls on a phone. **Join call** requests only a microphone. The server blocks camera access. Video sharing comes from the movie you choose.
+
+### Playback and chat in 2.4
+
+On desktop the filename, quality and **Join call** now sit in the top bar. Hover over a long filename to see it in full. Reactions stay below the movie. In fullscreen, the latest incoming chat appears at the top left for 4.5 seconds. The preview shows up to two lines and can be seen by anyone looking at your screen. Full messages stay in Chat. On smaller screens the title and call controls remain below the player.
+
+The host follows new video frames when the browser supports it. A timer covers browsers without frame callbacks. Keep the host tab visible for best results. Live viewers automatically request a small buffer for both movie audio and video where supported, starting at 180 ms. It can rise to 420 ms after repeated network trouble and gradually return when the connection settles. The player uses measured buffering to adjust subtitle timing. The browser controls actual delay. Voice chat and local file playback keep their own timing.
+
+For a quick test, play a real movie and leave quality on **Auto**. If your phone still skips frames, try **720p**. For a local copy on each device use **Open same file** on the phone.
 
 ### Quality
 
@@ -78,7 +86,7 @@ Alternate audio is decoded on demand in short stereo blocks. It may take a momen
 
 ### Subtitles
 
-The host’s default supported text track starts automatically. If there is no default, SyncRoom tries the first regular text track. The selected track appears for connected viewers and later arrivals. **CC** lets the host change languages, choose **Open and share subtitle file**, or turn shared subtitles **Off**. Viewers may turn captions off for themselves, use a personal subtitle file, adjust the delay or change the text size.
+The host’s default supported text track starts automatically. If there is no default, SyncRoom tries the first regular text track. The selected track appears for connected viewers and later arrivals. **CC** lets the host change languages, choose **Add & share file**, or turn shared subtitles **Off**. Viewers may turn captions off for themselves, use a personal subtitle file, adjust the delay or change the text size under **Size & timing**.
 
 The host’s browser reads embedded text in overlapping sections near playback and reuses the media engine. The first scan can still take time on slower devices. The server temporarily receives the selected subtitle text. Viewers can keep a copy. Large tracks are sent in sections. Changing the movie or ending the room clears the server copy.
 

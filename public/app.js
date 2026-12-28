@@ -82,7 +82,9 @@ function error(text) {
   if (modal.open) $('error').textContent = text;
   else toast(text);
 }
-function dialog(title, html) {
+function dialog(title, html, compact = false) {
+  modal.classList.toggle('tracks', compact);
+  if (compact) positionTracks();
   $('modalTitle').textContent = title;
   closeQuality();
   $('panel').innerHTML = html;
@@ -263,6 +265,23 @@ $('cc').onclick = captionDialog;
 $('audioLanguage').onclick = audioDialog;
 watchAudio();
 initPlayer();
+// Move the same controls so focus order, call state and file updates agree.
+const desktop = matchMedia('(min-width: 951px)');
+function arrangeRoom() {
+  const title = document.querySelector('.videoTitle'),
+    reactions = document.querySelector('.reactions'),
+    details = document.querySelector('.details'),
+    social = document.querySelector('.social');
+  if (desktop.matches) {
+    $('invite').before(title, $('voice'));
+    details.prepend(reactions);
+  } else {
+    details.prepend(title);
+    social.append(reactions, $('voice'));
+  }
+}
+desktop.addEventListener('change', arrangeRoom);
+arrangeRoom();
 $('textPicker').onchange = loadSidecar;
 adjustFont(localStorage.captionSize || 'Medium');
 setInterval(() => {
@@ -380,6 +399,7 @@ function enter(data) {
   else $('notice').textContent = 'Room connected. Waiting for the host’s video…';
 }
 function leave(reason, notify = true) {
+  clearPreview();
   stopVoice(false);
   if (!notify && socket) socket.id = null;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -475,7 +495,7 @@ async function useCopy(f, state) {
   paintQuality();
   send('signal', { to: room.host, data: { mediaId, stop: true } });
   const token = mediaToken;
-  $('filename').textContent = state.file;
+  $('filename').title = $('filename').textContent = state.file;
   $('linkState').textContent = 'In room · synced playback';
   $('notice').textContent = 'Loading video…';
   try {
@@ -536,7 +556,7 @@ function requestStream() {
   clearTimeout(repair);
   forget(room.host);
   resetMedia();
-  $('filename').textContent = latest.file;
+  $('filename').title = $('filename').textContent = latest.file;
   $('linkState').textContent = 'In room · connecting video';
   send('ready', { ready: false });
   if (!window.RTCPeerConnection) {
@@ -651,7 +671,7 @@ function resetMedia() {
   $('clock').textContent = '0:00 / 0:00';
   $('seek').value = 0;
   drawProgress();
-  $('filename').textContent = '';
+  $('filename').title = $('filename').textContent = '';
   $('notice').textContent = '';
 }
 function loadHost(f) {
@@ -660,7 +680,7 @@ function loadHost(f) {
   resetCaptions(f === sampleFile);
   mediaId = Date.now().toString(36) + '-' + ++version;
   for (const id of peers.keys()) forget(id);
-  $('filename').textContent = f.name;
+  $('filename').title = $('filename').textContent = f.name;
   setMonitorMuted(false);
   objectURL = URL.createObjectURL(f);
   v.src = objectURL;
@@ -871,6 +891,7 @@ async function full() {
     return;
   }
   if (stage.classList.contains('expanded')) {
+    clearPreview();
     stage.classList.remove('expanded');
     $('fullscreen').innerHTML = icon('Maximize');
     return;
@@ -883,6 +904,7 @@ async function full() {
   }
 }
 document.onfullscreenchange = () => {
+  clearPreview();
   $('fullscreen').innerHTML = icon(document.fullscreenElement ? 'Minimize' : 'Maximize');
 };
 $('fullscreen').onclick = full;
@@ -992,9 +1014,27 @@ function tab(chat) {
 }
 $('chatTab').onclick = () => tab(true);
 $('peopleTab').onclick = () => tab(false);
-function chat(m) {
+let previewTimeout;
+function clearPreview() {
+  clearTimeout(previewTimeout);
+  $('chatPreview').replaceChildren();
+}
+function previewChat(m) {
+  const stage = $('stage');
+  if (document.fullscreenElement !== stage && !stage.classList.contains('expanded')) return;
+  clearPreview();
+  const item = tag('div', 'previewMessage', '');
+  const name = tag('b', '', m.name);
+  const text = tag('span', '', m.text);
+  name.dir = text.dir = 'auto';
+  item.append(name, text);
+  $('chatPreview').append(item);
+  previewTimeout = setTimeout(clearPreview, 4500);
+}
+function chat(m, live = false) {
   const box = $('chats'),
     mine = m.from === room.id;
+  if (live && !mine) previewChat(m);
   box.querySelector('.empty')?.remove();
   const e = tag('div', 'bubble' + (mine ? ' mine' : ''), '');
   e.append(
@@ -1090,7 +1130,7 @@ let microphone = null,
 function micLabel() {
   const active = !!microphone,
     muted = active && !microphone.getAudioTracks()[0].enabled;
-  const label = active ? (muted ? 'Unmute' : 'Mute') : 'Join voice';
+  const label = active ? (muted ? 'Unmute' : 'Mute') : 'Join call';
   $('mic').classList.toggle('live', active && !muted);
   $('mic').innerHTML = icon(muted ? 'MicOff' : 'Mic') + '<span>' + label + '</span>';
   $('mic').title = label;

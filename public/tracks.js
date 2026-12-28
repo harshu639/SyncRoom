@@ -192,11 +192,13 @@ function addEmbeddedChoices(list) {
       : state.subtitles.some((t) => bitmapSubs.has(t.codec))
         ? 'Image subtitles require a separate text file.'
         : state.subtitles.length
-          ? 'Embedded tracks · Select a language'
+          ? ''
           : state.file
             ? 'No embedded subtitles found.'
             : !host() && !localMode
-              ? 'Host subtitles appear here automatically.'
+              ? sharedTrack
+                ? ''
+                : 'Waiting for host subtitles…'
               : '');
   hint.hidden = !hint.textContent;
   for (const t of state.subtitles) {
@@ -248,15 +250,12 @@ function updateAudioStatus() {
     state.status ||
     (loading
       ? 'Preparing audio…'
-      : !state.audio.length
-        ? liveListener()
-          ? 'Listening to the host’s audio.'
-          : 'No audio tracks detected.'
-        : host()
-          ? 'Your selection plays for everyone following the host. Viewers can choose their own language.'
-          : liveListener()
-            ? 'Choose a language for this device or follow the host.'
-            : 'Your choice affects this device only.');
+      : state.audio.length
+        ? ''
+        : liveListener()
+          ? 'Following host audio'
+          : 'No audio tracks found');
+  info.hidden = !info.textContent;
 }
 function audioList() {
   const list = $('audioChoices');
@@ -273,7 +272,10 @@ function audioList() {
     if (t.codec) details.push(t.codec.toUpperCase());
     if (t.channels) details.push(t.channels === 2 ? 'Stereo' : t.channels + ' ch');
     const item = tag('button', 'track', t.label);
-    if (details.length) item.append(tag('small', 'codec', details.join(' · ')));
+    if (details.length) {
+      item.title = details.join(' · ');
+      item.setAttribute('aria-label', t.label + ', ' + item.title);
+    }
     item.setAttribute('aria-pressed', String(t.id === state.pick));
     item.onclick = () => {
       if (state !== movieTracks) return;
@@ -293,13 +295,22 @@ function audioList() {
     list.append(item);
   }
 }
+function positionTracks() {
+  if (!modal.classList.contains('tracks')) return;
+  const r = $('stage').getBoundingClientRect();
+  modal.style.setProperty('--menu-right', Math.max(12, innerWidth - r.right + 14) + 'px');
+  modal.style.setProperty(
+    '--menu-bottom',
+    Math.min(innerHeight * 0.32, Math.max(12, innerHeight - r.bottom + 58)) + 'px'
+  );
+}
+window.addEventListener('resize', positionTracks);
 function audioDialog() {
   dialog(
-    'Audio language',
-    '<p id="audioInfo" class="fine" role="status"></p><div id="audioChoices"></div>' +
-      btn('openCC', 'Subtitles', '', 'outline')
+    'Audio',
+    '<p id="audioInfo" class="fine" role="status"></p><div id="audioChoices"></div>',
+    true
   );
-  $('openCC').onclick = captionDialog;
   audioList();
 }
 function sendAudioOptions(p) {

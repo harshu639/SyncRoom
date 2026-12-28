@@ -102,3 +102,134 @@ test('Viewer feedback is calculated from fresh packets and frames', () => {
   assert.equal(sample.froze, true);
   assert.equal(sample.receiving, true);
 });
+
+test('capture follows film frames, skips repeats and handles high FPS and backward seeking', () => {
+  for (const fps of [23.976, 24, 25, 29.97, 30, 50, 59.94, 60]) {
+    const feed = {};
+    for (let i = 0; i < 240; i++) {
+      assert.equal(media.frameDue(feed, i / fps), fps <= 30 || i % 2 === 0);
+      assert.equal(media.frameDue(feed, i / fps), false);
+    }
+    assert.equal(media.frameDue(feed, 0), true);
+  }
+});
+test('frame callback and fallback timer stop together when a feed is released', () => {
+  let cb,
+    timer,
+    draws = 0;
+  const ctx = {
+    v: {
+      requestVideoFrameCallback(f) {
+        cb = f;
+        return 4;
+      },
+      cancelVideoFrameCallback(id) {
+        assert.equal(id, 4);
+        cb = null;
+      },
+    },
+    performance: { now: () => 2 },
+    setInterval(f) {
+      timer = f;
+      return 10;
+    },
+    clearInterval(id) {
+      assert.equal(id, 10);
+      timer = null;
+    },
+  };
+  vm.runInNewContext(readFileSync('public/video.js', 'utf8'), ctx);
+  const feed = { draw: () => draws++ };
+  ctx.paceFeed(feed);
+  cb(2, { mediaTime: 1 });
+  timer();
+  assert.equal(draws, 1);
+  const late = cb;
+  feed.stop();
+  late(3, { mediaTime: 2 });
+  assert.equal(cb, null);
+  assert.equal(timer, null);
+  assert.equal(draws, 1);
+  ctx.v = {};
+  ctx.paceFeed(feed);
+  timer();
+  assert.equal(draws, 2);
+  feed.stop();
+  assert.equal(timer, null);
+});
+test('buffering honors browser units and unavailable controls', () => {
+  const receiver = { jitterBufferTarget: null, playoutDelayHint: null };
+  assert.equal(media.bufferMovie(receiver, 180), true);
+  assert.equal(receiver.jitterBufferTarget, 180);
+  assert.equal(receiver.playoutDelayHint, null);
+  const fallback = {
+    set jitterBufferTarget(ms) {
+      throw Error('unsupported');
+    },
+    playoutDelayHint: null,
+  };
+  assert.equal(media.bufferMovie(fallback, 300), true);
+  assert.equal(fallback.playoutDelayHint, 0.3);
+  assert.equal(media.bufferMovie({}, 180), false);
+  assert.equal(media.bufferMovie(null, 180), false);
+});
+test('receiver adjusts audio and video together only for sustained jitter, then recovers', () => {
+  const pair = [{ jitterBufferTarget: 180 }, { jitterBufferTarget: 180 }];
+  const p = {
+    pc: { getReceivers: () => pair },
+    bufferSupported: true,
+    previousVideo: { jitterBufferEmittedCount: 100, jitterBufferDelay: 5 },
+  };
+  const step = (jitter) =>
+    media.tuneMovie(
+      p,
+      { jitter, jitterBufferEmittedCount: 120, jitterBufferDelay: 10 },
+      { receiving: true, loss: 0 }
+    );
+  step(0.08);
+  assert.equal(p.bufferSeconds, 0.25);
+  assert.equal(pair[0].jitterBufferTarget, 180);
+  step(0.01);
+  step(0.08);
+  assert.equal(pair[0].jitterBufferTarget, 180);
+  step(0.08);
+  assert.deepEqual(
+    pair.map((r) => r.jitterBufferTarget),
+    [300, 300]
+  );
+  for (let i = 0; i < 8; i++) step(0.09);
+  assert.deepEqual(
+    pair.map((r) => r.jitterBufferTarget),
+    [420, 420]
+  );
+  for (let i = 0; i < 11; i++) step(0.01);
+  assert.equal(pair[1].jitterBufferTarget, 420);
+  step(0.01);
+  assert.equal(pair[1].jitterBufferTarget, 360);
+  for (let i = 0; i < 50; i++) step(0.01);
+  assert.deepEqual(
+    pair.map((r) => r.jitterBufferTarget),
+    [180, 180]
+  );
+});
+test('guest movie time accounts for measured delay without moving behind a resume point', () => {
+  const time = { playing: true, stamp: 500, position: 5, duration: 90 };
+  const p = { time, timeReceived: 500, playFrom: 5, bufferSeconds: 0.25 };
+  const ctx = {
+    Date: { now: () => 1000 },
+    room: { host: 'h' },
+    host: () => false,
+    v: { srcObject: {}, currentTime: 15 },
+    latest: time,
+    peers: new Map([['h', p]]),
+    offset: 0,
+  };
+  vm.runInNewContext(readFileSync('public/video.js', 'utf8'), ctx);
+  assert.equal(ctx.playbackTime(), 5.25);
+  time.stamp = 900;
+  assert.equal(ctx.playbackTime(), 5);
+  time.playing = false;
+  assert.equal(ctx.playbackTime(), 5);
+  ctx.v.srcObject = null;
+  assert.equal(ctx.playbackTime(), 15);
+});

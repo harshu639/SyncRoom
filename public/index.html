@@ -64,6 +64,7 @@
             <div id="captionLayer"><span id="captionText"></span></div>
             <div id="notice" aria-live="polite"></div>
             <div id="flying"></div>
+            <div id="chatPreview" aria-hidden="true"></div>
             <button id="start" class="glass round" aria-label="Play"><i data-i="Play"></i></button>
             <div id="paused" role="status" hidden><i data-i="Pause"></i><span>Paused</span></div>
             <div id="feedback" role="status" hidden></div>
@@ -181,7 +182,7 @@
             <div class="reactions" aria-label="Send reaction"></div>
             <div id="voice">
               <button id="mic" class="glass" aria-label="Join voice chat">
-                <i data-i="Mic"></i><span>Join voice</span></button
+                <i data-i="Mic"></i><span>Join call</span></button
               ><button id="hangup" class="glass round" aria-label="Leave voice chat" hidden>
                 <i data-i="PhoneOff"></i>
               </button>
@@ -217,7 +218,7 @@
         </aside>
       </div>
     </main>
-    <dialog id="modal" class="glass">
+    <dialog id="modal" class="glass" aria-labelledby="modalTitle">
       <div class="row heading">
         <h2 id="modalTitle"></h2>
         <button id="close" class="round plain" aria-label="Close dialog"><i data-i="X"></i></button>
