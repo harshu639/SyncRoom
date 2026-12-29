@@ -6,6 +6,7 @@ const mime = {
   '.js': 'text/javascript; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
   '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.mp4': 'video/mp4',

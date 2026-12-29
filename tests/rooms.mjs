@@ -40,6 +40,8 @@ test('service check and every asset used by the app', async () => {
     '/convert-worker.js',
     '/tracks-worker.js',
     '/audio.js',
+    '/assets/caption-devanagari.ttf',
+    '/licenses/poppins.txt',
     '/tracks.js',
   ]) {
     const r = await get(f);

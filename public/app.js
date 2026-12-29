@@ -83,6 +83,7 @@ function error(text) {
   else toast(text);
 }
 function dialog(title, html, compact = false) {
+  closeExit();
   modal.classList.toggle('tracks', compact);
   if (compact) positionTracks();
   $('modalTitle').textContent = title;
@@ -365,7 +366,8 @@ function enter(data) {
   qualityChosen = false;
   localMuted = false;
   if (!deviceVolume) deviceVolume = 1;
-  if (speaker) speaker.gain.value = host() ? deviceVolume : 0;
+  guestMuted = false;
+  if (speaker) speaker.gain.value = deviceVolume;
   mediaId = '';
   retryCount = 0;
   locked = false;
@@ -375,6 +377,8 @@ function enter(data) {
   $('room').hidden = false;
   document.body.classList.add('inside');
   $('title').textContent = data.title;
+  $('confirm').textContent = host() ? 'End for everyone' : 'Leave room';
+  $('exit').setAttribute('aria-label', host() ? 'End room' : 'Leave room');
   $('linkState').textContent = host() ? 'Hosting' : 'In room · connecting video';
   $('change').hidden = $('lock').hidden = $('play').hidden = !host();
   $('resync').hidden = !!host();
@@ -399,6 +403,7 @@ function enter(data) {
   else $('notice').textContent = 'Room connected. Waiting for the host’s video…';
 }
 function leave(reason, notify = true) {
+  closeExit();
   clearPreview();
   stopVoice(false);
   if (!notify && socket) socket.id = null;
@@ -431,22 +436,28 @@ function leave(reason, notify = true) {
   awake = null;
   if (reason) toast(reason);
 }
-function exit() {
-  if (!room) return;
-  dialog(
-    host() ? 'End room?' : 'Leave room?',
-    '<p>' +
-      (host()
-        ? 'Playback and chat will stop for everyone.'
-        : 'You can rejoin with the invite while the room is open.') +
-      '</p>' +
-      btn('confirm', host() ? 'End for everyone' : 'Leave room', 'LogOut') +
-      btn('stay', 'Keep watching', null, 'outline')
-  );
-  $('stay').onclick = () => modal.close();
-  $('confirm').onclick = () => leave();
+function closeExit(restoreFocus = false) {
+  $('exitOptions').hidden = true;
+  $('exit').setAttribute('aria-expanded', 'false');
+  if (restoreFocus) $('exit').focus({ preventScroll: true });
 }
-$('exit').onclick = exit;
+$('exit').onclick = () => {
+  if (!room) return;
+  if (!$('exitOptions').hidden) return closeExit(true);
+  closeQuality();
+  $('exitOptions').hidden = false;
+  $('exit').setAttribute('aria-expanded', 'true');
+  $('stay').focus({ preventScroll: true });
+};
+$('stay').onclick = () => closeExit(true);
+$('confirm').onclick = () => {
+  if (room && !$('exitOptions').hidden) leave();
+};
+for (const type of ['pointerdown', 'focusin']) {
+  document.addEventListener(type, (event) => {
+    if (!$('exitOptions').hidden && !$('exitArea').contains(event.target)) closeExit();
+  });
+}
 window.addEventListener('pagehide', (event) => {
   if (!event.persisted) socket?.close();
 });
@@ -508,7 +519,10 @@ async function useCopy(f, state) {
     v.muted = guestMuted;
     objectURL = URL.createObjectURL(f);
     v.src = objectURL;
-    if (!state.sample) startTracks(f);
+    if (!state.sample) {
+      unlockAudio();
+      startTracks(f);
+    }
     updateButtons();
   } catch {
     if (mediaToken === token)
@@ -751,7 +765,8 @@ function sync(force = false) {
     const token = mediaToken;
     v.play().catch(() => {
       if (mediaToken === token && latest?.playing) {
-        v.muted = true;
+        v.muted = guestMuted = true;
+        if (speaker) speaker.gain.value = 0;
         updateButtons();
         v.play().catch(() => {
           $('notice').textContent = 'Tap the video to start playback.';

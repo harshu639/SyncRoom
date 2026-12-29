@@ -10,17 +10,30 @@
   font-style: italic;
   font-display: swap;
 }
+@font-face {
+  font-family: CaptionHindi;
+  src: url(assets/caption-devanagari.ttf) format('truetype');
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0900-097F, U+1CD0-1CFF, U+A8E0-A8FF;
+}
 :root {
   color-scheme: dark;
   --dim: #cecfda;
   --accent: #ff8254;
   --hair: 1px solid #ffffff26;
-  --pane: linear-gradient(133deg, #ffffff20, #ffffff09 55%, #ffffff16), #16172954;
-  --shine: inset 0 1px 0 #ffffff47, inset 0 -1px 0 #ffffff12, 0 8px 28px #05051326;
+  --pane: linear-gradient(138deg, #ffffff19, #ffffff05 53%, #e1d8ff0d), #1517296b;
+  --shine: inset 0 1px 0 #ffffff1f, inset 0 -1px 0 #ffffff08, 0 6px 18px #0505131f;
   --gutter: clamp(24px, 5.2vw, 108px);
 }
 * {
   box-sizing: border-box;
+  scrollbar-width: none;
+}
+*::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
 }
 [hidden] {
   display: none !important;
@@ -91,10 +104,10 @@ dialog.glass,
 #chatForm {
   background: var(--pane);
   border: var(--hair);
-  border-top-color: #ffffff50;
+  border-top-color: #ffffff36;
   box-shadow: var(--shine);
-  backdrop-filter: blur(26px) saturate(155%);
-  -webkit-backdrop-filter: blur(26px) saturate(155%);
+  backdrop-filter: blur(18px) saturate(128%);
+  -webkit-backdrop-filter: blur(18px) saturate(128%);
 }
 .solid .glass,
 .solid #chatForm,
@@ -233,8 +246,8 @@ dialog.glass {
   padding: 26px 28px 28px;
   border-radius: 32px;
   max-height: 90dvh;
-  background: linear-gradient(144deg, #ffffff1c, #ffffff06 55%, #ffffff11), #141420b8;
-  backdrop-filter: blur(40px) saturate(155%);
+  background: linear-gradient(144deg, #ffffff12, #ffffff02 55%, #ffffff0a), #111322d9;
+  backdrop-filter: blur(24px) saturate(120%);
   box-shadow:
     0 30px 96px #0007,
     inset 0 1px 0 #ffffff38;
@@ -471,7 +484,9 @@ video {
 #start {
   width: 76px;
   height: 76px;
-  background-color: #11122244;
+  inset: 0;
+  margin: auto;
+  background-color: #11131f66;
 }
 #start svg {
   width: 30px;
@@ -590,7 +605,7 @@ aside.glass {
   height: calc(100dvh - 130px);
   max-height: 870px;
   min-height: 340px;
-  background-color: #13132059;
+  background-color: #10132480;
   border-radius: 26px;
   overflow: hidden;
   display: flex;
@@ -631,7 +646,6 @@ nav {
   overflow: auto;
   flex: 1;
   padding: 16px;
-  scrollbar-width: thin;
 }
 .empty {
   text-align: center;
@@ -1066,25 +1080,26 @@ nav {
 #captionLayer {
   position: absolute;
   bottom: max(68px, 10%);
-  left: 4%;
-  right: 4%;
+  inset-inline: 6%;
   text-align: center;
   font:
-    550 clamp(12px, var(--subsize), 35px) / 1.25 Arial,
+    610 clamp(13px, var(--subsize), 36px) / 1.22 Manrope,
+    CaptionHindi,
     system-ui,
     sans-serif;
-  color: white;
+  color: #fff;
   text-shadow:
-    0 1px 2px #000c,
-    0 0 1px #000b;
+    0 0.055em 0.095em #000e,
+    0 0 0.065em #000b;
   pointer-events: none;
   white-space: pre-line;
+  text-wrap: balance;
   overflow-wrap: anywhere;
   max-height: 44%;
   overflow: hidden;
 }
 #stage.hide:not(:has(#controls :focus-visible)) #captionLayer {
-  bottom: 6%;
+  bottom: max(7%, env(safe-area-inset-bottom));
 }
 #controls #cc span {
   border: 1.7px solid currentColor;
@@ -1508,10 +1523,6 @@ nav {
 #feedback[data-side='right'] {
   right: 12%;
 }
-#stage:has(#captionText:not(:empty)) #start {
-  top: 34%;
-  transform: translateY(-50%);
-}
 #stage:has(#captionText:not(:empty)) #notice {
   top: 5%;
 }
@@ -1584,8 +1595,10 @@ nav {
   #stage:has(#qualityOptions:not([hidden])) #start {
     visibility: hidden;
   }
+  #stage.paused:not(:has(#qualityOptions:not([hidden]))) #captionLayer {
+    bottom: 49px;
+  }
   #stage:has(#captionText:not(:empty)) #start {
-    top: 30%;
     width: 42px;
     height: 42px;
     min-height: 42px;
@@ -1631,6 +1644,42 @@ nav {
 
 /* Keep room and movie controls on a single line above desktop playback. */
 @media (min-width: 951px) {
+  /* Reserve the actual height of the header and reactions, including
+     browser zoom and a wrapped room status. Shrink the picture only as needed. */
+  #room:not([hidden]) {
+    height: 100dvh;
+    min-height: 420px;
+    padding-block: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  #room header {
+    margin-bottom: 10px;
+  }
+  .watch {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .movie {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+  }
+  #stage:not(:fullscreen):not(.expanded) {
+    width: 100%;
+    min-height: 0;
+    max-height: none;
+    flex: 0 1 auto;
+  }
+  aside.glass {
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+  }
+  .movie .details {
+    flex-shrink: 0;
+  }
   #room header .roomname {
     flex: 0 1 auto;
     max-width: 22%;
@@ -1662,9 +1711,9 @@ nav {
     width: 46px;
   }
   .movie .details {
-    margin: 12px 0 0;
+    margin: 8px 0 0;
   }
-  .movie .social:empty {
+  .movie .social {
     display: none;
   }
   .details .reactions {
@@ -1737,7 +1786,6 @@ nav {
   gap: 2px;
   flex: none;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 .tracks #panel .track,
 .tracks #panel #addText {
@@ -1873,4 +1921,49 @@ nav {
   .previewMessage {
     animation: none;
   }
+}
+
+#exitArea {
+  position: relative;
+  flex: none;
+}
+#exit {
+  display: flex;
+}
+#exit[aria-expanded='true'] {
+  border-color: #ffb39199;
+}
+#exitOptions {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 7px);
+  z-index: 9;
+  padding: 4px;
+  display: flex;
+  gap: 4px;
+  white-space: nowrap;
+  background-color: #111322eb;
+  border-radius: 16px;
+  box-shadow:
+    0 8px 24px #04050d66,
+    inset 0 1px #ffffff0f;
+}
+#exitOptions button {
+  font-size: 13px;
+  min-height: 38px;
+  padding-inline: 13px;
+  border-radius: 11px;
+}
+#exitOptions button:focus-visible {
+  outline-offset: -2px;
+}
+#confirm {
+  color: #ffb39c;
+  background: #ff81551c;
+}
+#confirm:hover {
+  background: #ff815532;
+}
+#chats:focus-visible {
+  outline-offset: -3px;
 }

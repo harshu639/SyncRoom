@@ -51,9 +51,21 @@
 
     <main id="room" hidden>
       <header>
-        <button id="exit" class="round glass" aria-label="Leave room">
-          <i data-i="LogOut"></i>
-        </button>
+        <div id="exitArea">
+          <button
+            id="exit"
+            class="round glass"
+            aria-label="Leave room"
+            aria-expanded="false"
+            aria-controls="exitOptions"
+          >
+            <i data-i="LogOut"></i>
+          </button>
+          <div id="exitOptions" class="glass" role="group" aria-label="Room actions" hidden>
+            <button id="stay">Stay</button>
+            <button id="confirm">Leave room</button>
+          </div>
+        </div>
         <div class="roomname"><b id="title"></b><small id="linkState" role="status"></small></div>
         <button id="invite" class="primary"><i data-i="Share2"></i>Invite</button>
       </header>
@@ -198,7 +210,13 @@
             </button>
           </nav>
           <div id="discussion">
-            <div id="chats" role="log" aria-live="polite"></div>
+            <div
+              id="chats"
+              tabindex="0"
+              aria-label="Chat history"
+              role="log"
+              aria-live="polite"
+            ></div>
             <form id="chatForm">
               <input
                 id="message"

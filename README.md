@@ -1,4 +1,4 @@
-# SyncRoom Web 2.4
+# SyncRoom Web 2.5
 
 Watch a file from your laptop with someone on a phone. Both people use their browser. The host controls playback and can give one friend the same playback controls. The other person can pick stream quality, sound and subtitles independently.
 
@@ -21,7 +21,7 @@ Render's free service sleeps after 15 minutes without incoming traffic. Allow ab
 
 1. On the laptop, use Chrome or Edge. Choose **Create room**, enter your name and select a video. For a quick test, use the silent 30-second sample.
 2. Open **Invite**. Scan the QR code on the phone or open the link in Chrome. Enter a name and join. Use a fresh code from the same website on both devices. Old codes belong to their original server.
-3. On the laptop, press play. On the phone, tap the speaker to enable sound. Keep the host tab visible. If you want to prevent more joins, open **People → Lock room**.
+3. On the laptop, press play. If your phone blocks audio, tap the speaker to enable sound. Keep the host tab visible. If you want to prevent more joins, open **People → Lock room**.
 4. For a real stream test, use your own file or tap **Quality** below the video on the phone while playing the sample and select **720p**. Then try **1080p**. Look below the video for the received resolution. By default the sample plays from a synchronized copy on each device.
 
 ### Share control with one friend
@@ -40,7 +40,13 @@ Everyone sees a **Paused** badge when playback stops. The host and selected frie
 
 Seeking and play or pause require playback control. Volume, fit, audio language and fullscreen are personal. Tap once to reveal the controls on a phone. **Join call** requests only a microphone. The server blocks camera access. Video sharing comes from the movie you choose.
 
-### Playback and chat in 2.4
+### Player changes in 2.5
+
+The desktop player reserves space for reactions below the video. Chat, member lists and menus scroll with touch, a mouse wheel or a trackpad even though the scrollbars are hidden. You can also focus chat and use its arrow keys. The large play button stays centered when a friend pauses with subtitles on. The small Paused badge stays in the corner.
+
+Use the upper-left exit button, then **Stay**, **Leave room** as a viewer or **End for everyone** as the host. Press Escape or click outside to dismiss. Turn on **Reduce transparency** in Settings for solid panels.
+
+### Playback and chat
 
 On desktop the filename, quality and **Join call** now sit in the top bar. Hover over a long filename to see it in full. Reactions stay below the movie. In fullscreen, the latest incoming chat appears at the top left for 4.5 seconds. The preview shows up to two lines and can be seen by anyone looking at your screen. Full messages stay in Chat. On smaller screens the title and call controls remain below the player.
 
@@ -76,6 +82,8 @@ This is a snapshot of the available data. It does not keep downloading. If the f
 
 ### Choose the audio language
 
+SyncRoom automatically selects the marked default audio track or the first one it finds. If decoding fails it tries remaining tracks before falling back to browser audio. A new movie resets language selection. Live viewers follow the host unless they choose another language. If your browser requires a tap for sound, use the speaker button.
+
 When a movie loads, SyncRoom checks its embedded audio and subtitle tracks on the device that opened the file. First use downloads about 32 MB for the media engine. Detection works with supported MKV and MP4 tracks and depends on the file and codec. Files without language metadata show track names or numbers. The built-in silent sample has no audio selector choices.
 
 - **Laptop** — Click the headphones next to **CC** and choose a language. **Original audio** uses whatever track the browser plays by default. The word **Default** on a numbered or named track is a label from the file.
@@ -86,7 +94,7 @@ Alternate audio is decoded on demand in short stereo blocks. It may take a momen
 
 ### Subtitles
 
-The host’s default supported text track starts automatically. If there is no default, SyncRoom tries the first regular text track. The selected track appears for connected viewers and later arrivals. **CC** lets the host change languages, choose **Add & share file**, or turn shared subtitles **Off**. Viewers may turn captions off for themselves, use a personal subtitle file, adjust the delay or change the text size under **Size & timing**.
+Captions use white Manrope text with Poppins for Devanagari, centered lines and a soft dark shadow. The host’s default supported text track starts automatically. If there is no default, SyncRoom tries the first regular text track. The selected track appears for connected viewers and later arrivals. **CC** lets the host change languages, choose **Add & share file**, or turn shared subtitles **Off**. Viewers may turn captions off for themselves, use a personal subtitle file, adjust the delay or change the text size under **Size & timing**.
 
 The host’s browser reads embedded text in overlapping sections near playback and reuses the media engine. The first scan can still take time on slower devices. The server temporarily receives the selected subtitle text. Viewers can keep a copy. Large tracks are sent in sections. Changing the movie or ending the room clears the server copy.
 

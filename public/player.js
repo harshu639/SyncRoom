@@ -229,6 +229,14 @@ function initPlayer() {
       (e.target !== $('seek') && e.target.matches('input,textarea,select'))
     )
       return;
+    if (!$('exitOptions').hidden) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeExit(true);
+      }
+      return;
+    }
+    if (e.target === $('chats')) return;
     if (e.key === 'Escape' && !$('qualityOptions').hidden) {
       e.preventDefault();
       closeQuality();

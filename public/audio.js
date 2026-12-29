@@ -37,7 +37,7 @@ function releasePeerAudio(p) {
 function routeAudio(target, id) {
   const own = target === movieTracks;
   if (!mainAudio || (!own && !target.audioOut)) return;
-  if (id !== -1 && !audioFeeds.has(id))
+  if (id !== -1 && !(own && id === target.nativeId) && !audioFeeds.has(id))
     audioFeeds.set(id, {
       id,
       gain: audioCtx.createGain(),
@@ -57,7 +57,7 @@ function connectWhenReady(target) {
   if (!output) return false;
   const prior = own ? mainInput : target.audioInput;
   let next = own ? monitor : mainAudio;
-  if (target.pick !== -1) {
+  if (target.pick !== -1 && !(own && target.pick === target.nativeId)) {
     const feed = audioFeeds.get(target.pick);
     if (!feed?.buffers.has(Math.floor(v.currentTime / audioSpan) * audioSpan)) return false;
     next = feed.gain;
@@ -107,9 +107,21 @@ function clearMovieAudio() {
 function failAudio(id) {
   const affected = [movieTracks, ...peers.values()].filter((t) => t.pick === id);
   for (const t of affected) {
-    routeAudio(t, -1);
-    if (t === movieTracks) toast('Audio track unavailable. Using original sound.');
-    else inform(t, { type: 'audioFailed' });
+    if (t === movieTracks) {
+      if (t.autoAudio && t.worker) {
+        t.failedAudio.add(id);
+        if (selectDefaultAudio(t)) {
+          publishAudio();
+          continue;
+        }
+      }
+      routeAudio(t, -1);
+      publishAudio();
+      toast('Audio track unavailable. Using original sound.');
+    } else {
+      routeAudio(t, -1);
+      inform(t, { type: 'audioFailed' });
+    }
   }
 }
 function decodedAudio({ id, at, bytes, failure }) {

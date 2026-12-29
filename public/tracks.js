@@ -16,6 +16,9 @@ function newTracks() {
     audio: [],
     subtitles: [],
     pick: -1,
+    hostPick: -1,
+    autoAudio: true,
+    failedAudio: new Set(),
     job: null,
     status: '',
     pending: null,
@@ -39,6 +42,31 @@ function trackLabel(track, n) {
   if (track.primary) label += ' · Default';
   return label;
 }
+function preferredAudio(tracks, failed) {
+  const eligible = tracks.filter((t) => !failed.has(t.id));
+  return eligible.find((t) => t.primary) || eligible[0];
+}
+// Reuse the browser decoder when it can confirm the selected stream.
+// Otherwise the existing per-language decoder selects by stream index.
+function selectDefaultAudio(state) {
+  const track = preferredAudio(state.audio, state.failedAudio);
+  if (!track || !state.autoAudio || state !== movieTracks || liveListener()) return false;
+  const index = state.audio.indexOf(track);
+  const native = v.audioTracks;
+  const singlePlaying = state.audio.length === 1 && v.webkitAudioDecodedByteCount > 0;
+  const matching = native?.length === state.audio.length && native[index]?.enabled;
+  if (!state.failedAudio.size && (singlePlaying || matching)) {
+    state.pick = track.id;
+    state.nativeId = track.id;
+    return true;
+  }
+  if (!mainAudio) return false;
+  routeAudio(state, track.id);
+  return true;
+}
+function audibleTrack(state) {
+  return state.pick === -1 && liveListener() ? state.hostPick : state.pick;
+}
 function clearTracks() {
   movieTracks.worker?.terminate();
   clearMovieAudio();
@@ -60,6 +88,7 @@ function startTracks(movie) {
     if (state !== movieTracks) return;
     state.worker?.terminate();
     state.worker = null;
+    state.autoAudio = false;
     state.status = message;
     for (const id of [...audioFeeds.keys()]) failAudio(id);
     state.audio = [];
@@ -96,6 +125,7 @@ function startTracks(movie) {
         list.push(t);
       }
       state.status = '';
+      selectDefaultAudio(state);
       const supported = state.subtitles.filter((t) => !bitmapSubs.has(t.codec));
       const auto =
         supported.find((t) => t.primary && !t.forced) ||
@@ -233,8 +263,9 @@ function audioChoiceName(id) {
 }
 function updateTrackUI() {
   const button = $('audioLanguage');
-  button.title = 'Audio · ' + audioChoiceName(movieTracks.pick);
-  button.dataset.active = String(movieTracks.pick !== -1);
+  const selected = audibleTrack(movieTracks);
+  button.title = 'Audio · ' + audioChoiceName(selected);
+  button.dataset.active = String(selected !== -1);
   button.querySelector('span').textContent =
     movieTracks.audio.length > 1 ? 'Audio · ' + movieTracks.audio.length : 'Audio';
   audioList();
@@ -276,7 +307,13 @@ function audioList() {
       item.title = details.join(' · ');
       item.setAttribute('aria-label', t.label + ', ' + item.title);
     }
-    item.setAttribute('aria-pressed', String(t.id === state.pick));
+    const active = t.id === audibleTrack(state);
+    item.setAttribute('aria-pressed', String(active));
+    if (liveListener() && state.pick === -1 && t.id === -1) {
+      if (state.hostPick !== -1) continue;
+    }
+    if (liveListener() && state.pick === -1 && active && t.id !== -1)
+      item.append(tag('small', 'codec', 'Host'));
     item.onclick = () => {
       if (state !== movieTracks) return;
       $('error').textContent = '';
@@ -287,7 +324,9 @@ function audioList() {
       } else {
         unlockAudio();
         if (!mainAudio) return error('Audio selection is unavailable in this browser.');
+        state.autoAudio = false;
         routeAudio(state, t.id);
+        publishAudio();
       }
       if (!host() && guestMuted) $('mute').click();
       reveal();
@@ -318,6 +357,7 @@ function sendAudioOptions(p) {
   inform(p, {
     type: 'audioOptions',
     pick: p.pick,
+    hostPick: movieTracks.pick,
     status: movieTracks.status,
     tracks: movieTracks.audio
       .map((t) => ({
@@ -357,6 +397,7 @@ function handleAudioChoice(p, msg) {
           Number.isInteger(t.channels)
       );
     state.pick = state.audio.some((t) => t.id === msg.pick) ? msg.pick : -1;
+    state.hostPick = state.audio.some((t) => t.id === msg.hostPick) ? msg.hostPick : -1;
     state.status = typeof msg.status === 'string' ? msg.status.slice(0, 160) : '';
   } else if (
     msg?.type === 'audioPicked' &&

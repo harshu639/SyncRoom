@@ -129,3 +129,64 @@ test('MKV and MP4 language detection, text extraction and separate audio after s
     }
   }
 });
+
+function selectionContext() {
+  const c = {
+    window: { addEventListener() {} },
+    v: {},
+    room: {},
+    host: () => true,
+    mainAudio: {},
+    routeAudio: (state, id) => {
+      state.pick = id;
+    },
+  };
+  vm.createContext(c);
+  vm.runInContext(readFileSync('public/tracks.js', 'utf8'), c);
+  return { c, state: vm.runInContext('movieTracks', c) };
+}
+test('prefer the flagged audio, then the first decodable stream including index zero', () => {
+  const { c, state } = selectionContext();
+  state.audio = [{ id: 0 }, { id: 3, primary: true }, { id: 7 }];
+  assert.equal(c.selectDefaultAudio(state), true);
+  assert.equal(state.pick, 3);
+  state.failedAudio.add(3);
+  assert.equal(c.selectDefaultAudio(state), true);
+  assert.equal(state.pick, 0);
+  state.failedAudio.add(0);
+  assert.equal(c.selectDefaultAudio(state), true);
+  assert.equal(state.pick, 7);
+  state.failedAudio.add(7);
+  assert.equal(c.selectDefaultAudio(state), false);
+  assert.equal(c.selectDefaultAudio(c.newTracks()), false);
+});
+test('use a confirmed native track, and leave manual selections and silent files alone', () => {
+  const { c, state } = selectionContext();
+  assert.equal(c.selectDefaultAudio(state), false);
+  state.audio = [{ id: 4 }, { id: 5 }];
+  c.v.audioTracks = [{ enabled: true }, { enabled: false }];
+  assert.equal(c.selectDefaultAudio(state), true);
+  assert.equal(state.nativeId, 4);
+  assert.equal(state.pick, 4);
+  state.pick = 5;
+  state.autoAudio = false;
+  assert.equal(c.selectDefaultAudio(state), false);
+  assert.equal(state.pick, 5);
+});
+test('a viewer follows host language changes until choosing an independent track', () => {
+  const { c, state } = selectionContext();
+  c.host = () => false;
+  c.localMode = false;
+  c.updateTrackUI = () => {};
+  const tracks = [0, 1].map((id) => ({ id, label: 'Track ' + id, channels: 2, codec: 'aac' }));
+  const send = (pick, hostPick) =>
+    c.handleAudioChoice({}, { type: 'audioOptions', tracks, pick, hostPick });
+  send(-1, 1);
+  assert.equal(c.audibleTrack(state), 1);
+  send(-1, 0);
+  assert.equal(c.audibleTrack(state), 0);
+  send(1, 0);
+  assert.equal(c.audibleTrack(state), 1);
+  c.handleAudioChoice({}, { type: 'audioPicked', id: -1 });
+  assert.equal(c.audibleTrack(state), 0);
+});

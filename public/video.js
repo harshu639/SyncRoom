@@ -427,6 +427,7 @@ function startIncoming(p) {
   v.play().catch(() => {
     if (peers.get(p.id) !== p || !p.incoming) return;
     v.muted = guestMuted = true;
+    if (speaker) speaker.gain.value = 0;
     updateButtons();
     v.play().catch(() => {
       $('notice').textContent = 'Tap the video to start watching.';
