@@ -800,12 +800,14 @@ function time(n) {
 function clock() {
   const dur = host() ? v.duration : latest?.duration;
   if (!Number.isFinite(dur)) return;
-  $('seek').max = dur;
-  if (!seeking) $('seek').value = playbackTime();
-  if (!seeking) {
-    $('clock').textContent = time(playbackTime()) + ' / ' + time(dur);
-    drawProgress();
-  }
+  if (seeking) return;
+  const pos = playbackTime();
+  const label = time(pos) + ' / ' + time(dur);
+  if ($('clock').textContent !== label) $('clock').textContent = label;
+  const slider = $('seek');
+  if (slider.max !== String(dur)) slider.max = dur;
+  slider.value = pos;
+  drawProgress();
 }
 function updateButtons() {
   updateTransport();
@@ -867,7 +869,11 @@ v.onerror = () => {
     send('ready', { ready: false });
   }
 };
-v.ontimeupdate = clock;
+// A live stream already has a movie-clock tick independent of the
+// element's WebRTC uptime. Avoid a second progress redraw on every frame.
+v.ontimeupdate = () => {
+  if (!v.srcObject) clock();
+};
 $('start').onclick = $('play').onclick = toggle;
 $('mute').onclick = () => {
   if (!deviceVolume) {

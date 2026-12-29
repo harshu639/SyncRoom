@@ -12,25 +12,26 @@ function adaptQuality(s, metric, hostChoice, guestChoice) {
   const mode = qualityMode(hostChoice, guestChoice);
   if (mode !== 'auto') return Number(mode);
   const { capacity = 0, loss = 0, rtt = 0, limited = false, drops = 0, froze = false } = metric;
+  // Smooth playback needs actual upload headroom. Low RTT alone says
+  // nothing about the ability to sustain a second, higher bitrate.
   const weak =
+    metric.struggling ||
     limited ||
     froze ||
     drops >= 0.08 ||
     loss >= 0.045 ||
     rtt > 0.38 ||
-    (capacity > 0 && capacity < 3300000);
-  const measured =
-    capacity > 0 || rtt > 0 || metric.receiving === true || Number.isFinite(metric.loss);
+    (capacity > 0 && capacity < 4100000);
   const strong =
-    measured &&
+    capacity >= 6000000 &&
+    metric.receiving !== false &&
     !weak &&
     drops < 0.025 &&
     loss < 0.015 &&
-    rtt < 0.22 &&
-    (!capacity || capacity >= 4800000);
+    rtt < 0.22;
   s.weak = weak ? (s.weak || 0) + 1 : 0;
   s.good = strong ? (s.good || 0) + 1 : 0;
-  if (s.level === 1080 && (s.weak >= 2 || loss > 0.12 || drops > 0.2)) {
+  if (s.level === 1080 && (s.weak >= 2 || metric.stalled || loss > 0.12 || drops > 0.2)) {
     s.good = s.weak = 0;
     // Require a longer recovery after a downgrade to avoid repeated toggling.
     s.recovering = true;
@@ -53,6 +54,8 @@ function deliverySample(before, after) {
   const decoded = delta('framesDecoded'),
     dropped = delta('framesDropped');
   const froze = delta('freezeCount') > 0;
+  // A decoder can run out of time without losing any network packets.
+  const decodeLoad = decoded ? (delta('totalDecodeTime') / decoded) * (after.framesPerSecond || 0) : 0;
   if (!received && !lost && !decoded && !dropped && !froze) return null;
   return {
     type: 'delivery',
@@ -60,6 +63,8 @@ function deliverySample(before, after) {
     drops: dropped / Math.max(1, dropped + decoded),
     froze,
     receiving: decoded > 0,
+    struggling: decodeLoad > 0.8 || after.jitter > 0.055,
+    stalled: delta('totalFreezesDuration') >= 0.45 || (!decoded && dropped > 0),
   };
 }
 // Apply the same playout preference to the movie's audio and video.
@@ -80,29 +85,32 @@ function bufferMovie(receiver, ms) {
   } catch {}
   return false;
 }
-const movieBuffer = 180;
+// Reserve time for short delivery gaps from the first frame. Only movie
+// receivers get this target. Do not delay voice or the local player.
+const movieBuffer = 800;
+const maxMovieBuffer = 1200;
 function tuneMovie(p, report, sample) {
   const prev = p.previousVideo;
-  if (!sample || !prev || !sample.receiving) return;
+  if (!sample || !prev) return;
   // Use time actually spent waiting, not the requested target, for subtitle sync.
   const count = report.jitterBufferEmittedCount - prev.jitterBufferEmittedCount;
   const wait = report.jitterBufferDelay - prev.jitterBufferDelay;
   if (count > 0 && Number.isFinite(wait) && wait >= 0) {
-    const seconds = Math.min(0.75, wait / count);
+    const seconds = Math.min(1.9, wait / count);
     p.bufferSeconds = 0.6 * (p.bufferSeconds ?? seconds) + 0.4 * seconds;
   }
   if (!p.bufferSupported) return;
-  const rough = sample.froze || report.jitter > 0.035 || sample.loss > 0.025;
-  const calm = !rough && report.jitter < 0.018 && sample.loss < 0.01;
+  const rough = sample.froze || sample.stalled || report.jitter > 0.035 || sample.loss > 0.025;
+  const calm = !rough && sample.receiving && report.jitter < 0.018 && sample.loss < 0.01;
   p.rough = rough ? (p.rough || 0) + 1 : 0;
   p.calm = calm ? (p.calm || 0) + 1 : 0;
   // Avoid changing the target every poll, especially on isolated spikes.
   const current = p.bufferMs ?? movieBuffer;
   const next =
-    p.rough >= 2
-      ? Math.min(420, current + 120)
+    p.rough >= 2 || sample.stalled
+      ? Math.min(maxMovieBuffer, current + 200)
       : p.calm >= 12
-        ? Math.max(movieBuffer, current - 60)
+        ? Math.max(movieBuffer, current - 100)
         : current;
   if (next === current) return;
   p.rough = p.calm = 0;
@@ -321,7 +329,12 @@ async function limitSender(p) {
     try {
       const settings = tx.getParameters();
       if (!settings.encodings?.length) return;
-      if (usePreference) settings.degradationPreference = 'maintain-resolution';
+      if (usePreference) {
+        // Prefer frame cadence under encoder pressure in Auto. Keep
+        // explicit resolution preferences for manual choices.
+        settings.degradationPreference =
+          qualityMode(quality, p.preference) === 'auto' ? 'balanced' : 'maintain-resolution';
+      }
       const native = directFeed && tx.track === directFeed.track;
       const size = tx.track.getSettings?.() || {};
       const width = size.width || v.videoWidth;
@@ -364,6 +377,8 @@ async function resizeFeed(p, level) {
     return;
   }
   if (level === p.level && p.sender.track?.readyState === 'live') {
+    await limitSender(p);
+    if (peers.get(p.id) !== p) return;
     reportLevel(p);
     return;
   }
@@ -417,6 +432,7 @@ async function monitorPeer(p) {
     )
       return;
     const metric = {};
+    if (p.changingTo || qualityMode(quality, p.preference) !== 'auto') return;
     const records = [...stats.values()];
     const selected = records.find(
       (r) => r.type === 'transport' && r.selectedCandidatePairId
@@ -437,8 +453,13 @@ async function monitorPeer(p) {
         if (Number.isFinite(r.fractionLost)) metric.loss = r.fractionLost;
         if (r.roundTripTime) metric.rtt = r.roundTripTime;
       }
-      if (r.type === 'outbound-rtp')
+      if (r.type === 'outbound-rtp') {
         metric.limited = ['bandwidth', 'cpu'].includes(r.qualityLimitationReason);
+        // Some encoders silently cut a 24/30 fps movie to half rate.
+        const sourceRate = records.find((x) => x.id === r.mediaSourceId)?.framesPerSecond;
+        if (sourceRate >= 20 && r.framesPerSecond < 0.8 * Math.min(30, sourceRate))
+          metric.struggling = true;
+      }
     }
     const sample = p.delivery;
     p.delivery = null;
@@ -447,6 +468,8 @@ async function monitorPeer(p) {
       metric.drops = sample.drops;
       metric.froze = sample.froze;
       metric.receiving = sample.receiving;
+      metric.struggling ||= sample.struggling;
+      metric.stalled = sample.stalled;
     }
     p.metric = metric;
     const next = adaptQuality(p, metric, quality, p.preference);
@@ -540,6 +563,8 @@ function bindControls(p, dc) {
           drops: msg.drops,
           froze: msg.froze === true,
           receiving: msg.receiving === true,
+          struggling: msg.struggling === true,
+          stalled: msg.stalled === true,
           at: performance.now(),
         };
       }
@@ -556,17 +581,21 @@ function bindControls(p, dc) {
     }
     if (msg?.type === 'time' && msg.media === mediaId && Number.isFinite(msg.position)) {
       const now = Date.now() + offset;
+      // Both peers estimate server time. A packet delayed by a Wi-Fi
+      // stall must not reset the movie clock to its send position on arrival.
+      const stamp = Number.isFinite(msg.stamp) && msg.stamp <= now && now - msg.stamp < 3500
+        ? msg.stamp : now;
       // A resume or seek must never rewind the clock by the buffer length.
       if (
         !p.time?.playing ||
         !msg.playing ||
-        Math.abs(livePosition(p.time, now) - msg.position) > 0.7
+        Math.abs(livePosition(p.time, stamp) - msg.position) > 0.7
       )
         p.playFrom = msg.position;
       p.time = {
         position: msg.position,
         playing: !!msg.playing,
-        stamp: now,
+        stamp,
         duration: latest.duration,
       };
       p.timeReceived = Date.now();
@@ -601,6 +630,7 @@ function sendInstant() {
     inform(p, {
       type: 'time',
       media: mediaId,
+      stamp: Date.now() + offset,
       position: v.currentTime,
       playing: !v.paused && !v.seeking && v.readyState >= 3,
     });

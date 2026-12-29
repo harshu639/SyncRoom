@@ -817,6 +817,17 @@ nav {
   padding-inline: 6px;
 }
 @media (width < 951px) {
+  /* Keep room notices clear of the composer, even on short screens. */
+  body.inside #toast {
+    top: calc(max(10px, env(safe-area-inset-top)) + 64px);
+    bottom: auto;
+    pointer-events: none;
+    padding: 8px 14px;
+    font-size: 13px;
+    line-height: 1.4;
+    border-radius: 15px;
+    overflow-wrap: anywhere;
+  }
   aside nav {
     display: none;
   }

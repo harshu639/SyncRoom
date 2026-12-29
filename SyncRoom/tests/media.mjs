@@ -174,7 +174,7 @@ test('buffering honors browser units and unavailable controls', () => {
   assert.equal(media.bufferMovie(null, 180), false);
 });
 test('receiver adjusts audio and video together only for sustained jitter, then recovers', () => {
-  const pair = [{ jitterBufferTarget: 180 }, { jitterBufferTarget: 180 }];
+  const pair = [{ jitterBufferTarget: 800 }, { jitterBufferTarget: 800 }];
   const p = {
     pc: { getReceivers: () => pair },
     bufferSupported: true,
@@ -188,28 +188,28 @@ test('receiver adjusts audio and video together only for sustained jitter, then 
     );
   step(0.08);
   assert.equal(p.bufferSeconds, 0.25);
-  assert.equal(pair[0].jitterBufferTarget, 180);
+  assert.equal(pair[0].jitterBufferTarget, 800);
   step(0.01);
   step(0.08);
-  assert.equal(pair[0].jitterBufferTarget, 180);
+  assert.equal(pair[0].jitterBufferTarget, 800);
   step(0.08);
   assert.deepEqual(
     pair.map((r) => r.jitterBufferTarget),
-    [300, 300]
+    [1000, 1000]
   );
   for (let i = 0; i < 8; i++) step(0.09);
   assert.deepEqual(
     pair.map((r) => r.jitterBufferTarget),
-    [420, 420]
+    [1200, 1200]
   );
   for (let i = 0; i < 11; i++) step(0.01);
-  assert.equal(pair[1].jitterBufferTarget, 420);
+  assert.equal(pair[1].jitterBufferTarget, 1200);
   step(0.01);
-  assert.equal(pair[1].jitterBufferTarget, 360);
+  assert.equal(pair[1].jitterBufferTarget, 1100);
   for (let i = 0; i < 50; i++) step(0.01);
   assert.deepEqual(
     pair.map((r) => r.jitterBufferTarget),
-    [180, 180]
+    [800, 800]
   );
 });
 test('guest movie time accounts for measured delay without moving behind a resume point', () => {
@@ -232,4 +232,59 @@ test('guest movie time accounts for measured delay without moving behind a resum
   assert.equal(ctx.playbackTime(), 5);
   ctx.v.srcObject = null;
   assert.equal(ctx.playbackTime(), 15);
+});
+
+test('Auto resists low-RTT upgrades without bandwidth and reacts to actual decoder stalls', () => {
+  const state = { level: 720 };
+  const step = (m) => (state.level = media.adaptQuality(state, m, 'auto', null));
+  for (const capacity of [0, 5000000]) {
+    for (let i = 0; i < 8; i++) assert.equal(step({ capacity, receiving: true, rtt: 0.02 }), 720);
+  }
+  for (let i = 0; i < 4; i++) step({ capacity: 6500000, receiving: true });
+  assert.equal(state.level, 1080);
+  const slow = media.deliverySample(
+    { id: 1, framesDecoded: 100, totalDecodeTime: 1 },
+    { id: 1, framesDecoded: 148, totalDecodeTime: 2.8, framesPerSecond: 24 }
+  );
+  assert.equal(slow.struggling, true);
+  assert.equal(step(slow), 1080);
+  assert.equal(step(slow), 720);
+  const freeze = media.deliverySample(
+    { id: 1, freezeCount: 0, totalFreezesDuration: 0 },
+    { id: 1, freezeCount: 1, totalFreezesDuration: 0.51 }
+  );
+  assert.equal(freeze.stalled, true);
+  state.level = 1080;
+  assert.equal(step(freeze), 720);
+  assert.equal(media.adaptQuality(state, freeze, 'auto', '1080'), 1080);
+});
+
+test('severe stalls grow the buffer without requiring new decoded frames', () => {
+  const receivers = [{ jitterBufferTarget: 800 }, { jitterBufferTarget: 800 }];
+  const p = { pc: { getReceivers: () => receivers }, bufferSupported: true,
+    previousVideo: { jitterBufferEmittedCount: 20, jitterBufferDelay: 1 } };
+  media.tuneMovie(p, p.previousVideo, { stalled: true, receiving: false });
+  assert.deepEqual(receivers.map(x => x.jitterBufferTarget), [1000, 1000]);
+  media.tuneMovie(p, { jitterBufferEmittedCount: 30, jitterBufferDelay: 12 },
+    { receiving: true, loss: 0 });
+  assert.equal(p.bufferSeconds, 1.1);
+});
+
+test('a delayed clock update uses its send time and a seek still resets the playback floor', () => {
+  const dc = {}, p = { id: 'host', bufferSeconds: 0.8 };
+  let now = 1500;
+  const ctx = { Date: { now: () => now }, room: { host: 'host' }, host: () => false,
+    v: { srcObject: {} }, peers: new Map([['host', p]]), latest: { duration: 100 },
+    mediaId: 'movie', updateTransport() {}, clock() {}, offset: 0 };
+  vm.runInNewContext(readFileSync('public/video.js', 'utf8'), ctx);
+  ctx.bindControls(p, dc);
+  const tick = (position, stamp) => dc.onmessage({data: JSON.stringify({
+    type: 'time', media: 'movie', playing: true, stamp, position
+  })});
+  tick(2, 1500);
+  now = 3100;
+  tick(3.1, 2600);
+  assert.ok(Math.abs(ctx.playbackTime() - 2.8) < 0.001);
+  tick(51, 3100);
+  assert.equal(ctx.playbackTime(), 51);
 });
