@@ -586,13 +586,8 @@ function paintQuality() {
       : g?.level
         ? 'Receiving ' + (desc || sending)
         : 'Connecting to the host';
-  $('streamFact').textContent = local
-    ? 'Stream quality · Local'
-    : 'Quality · ' +
-      caption +
-      (mode === 'auto' && active ? ' · ' + active : '') +
-      (!hosting && g?.limit === '720' ? ' · Host limit' : '');
-  $('quality').title = $('streamFact').title = status;
+  $('quality').title = status + (!hosting && g?.limit === '720' ? ' · Host limit' : '');
+  $('quality').ariaLabel = 'Quality · ' + caption + ' · ' + $('quality').title;
   if (!$('qualityOptions')?.children) return;
   for (const k of LEVELS) {
     const selected = hosting || qualityChosen ? quality : mode;

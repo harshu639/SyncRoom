@@ -212,6 +212,8 @@ async function publishSelection() {
     !host() ||
     !mediaId ||
     !socket?.id ||
+    // Wait for the first sync acknowledgement before sharing text for a new movie.
+    socket.confirmedMediaId !== mediaId ||
     publishing ||
     Date.now() < retryCaptionAt ||
     v.readyState < 1

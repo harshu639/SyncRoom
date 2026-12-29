@@ -530,16 +530,7 @@ video {
 #controls button {
   width: 38px;
   min-height: 36px;
-  color: white; /* Ensure all button text/icon colors are white */
-}
-#controls button:hover {
-  background: #ffffff1c;
-}
-#controls button svg,
-#controls button span,
-#controls button i {
-  color: white;
-  stroke: white;
+  color: #fff;
 }
 #clock {
   flex: 1;
@@ -547,7 +538,7 @@ video {
   font-size: 13px;
   white-space: nowrap;
   margin-left: 6px;
-  color: white; /* Clock text color */
+  color: #fff;
 }
 #seek {
   width: 100%;
@@ -556,7 +547,6 @@ video {
   display: block;
   height: 17px;
   cursor: pointer;
-  /* Orange exclusively on the progress slider */
 }
 #seek:disabled {
   cursor: default;
@@ -675,7 +665,7 @@ nav {
   height: 30px;
 }
 .bubble {
-  margin: 6px 0 12px;
+  margin: 12px 0 0;
   overflow-wrap: anywhere;
 }
 .bubble small {
@@ -698,13 +688,15 @@ nav {
   background: #ff825437;
   border-radius: 17px 5px 17px 17px;
 }
-.bubble-same {
-  margin-top: 2px !important;
-  margin-bottom: 8px !important;
+.bubble:first-child {
+  margin-top: 0;
 }
-.bubble-same {
-  margin-top: 2px !important;
-  margin-bottom: 8px !important;
+/* After history is trimmed, the first remaining message needs a label. */
+.bubble-same:not(:first-child) {
+  margin-top: 3px;
+}
+.bubble-same:not(:first-child) small {
+  display: none;
 }
 #chatForm {
   display: flex;
@@ -756,90 +748,71 @@ nav {
   margin-top: 18px;
 }
 
-/* Mobile header participants button */
-#headerPeople {
-  display: none;
-  margin-left: 8px;
-  width: 32px;
-  min-height: 32px;
-  padding: 0;
+/* Use the same live roster in the phone dialog and the desktop sidebar. */
+#headerPeople,
+#closePeople {
+  width: 40px;
+  min-height: 40px;
   background: #ffffff12;
-  border-radius: 17px;
-  color: white;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-}
-#headerPeople.hidden {
-  display: none;
-}
-#headerPeople:focus-visible {
-  outline: 2px solid #ffac7a;
-  outline-offset: 2px;
-}
-
-/* Compact participants panel in header */
-.peoplePanel {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  min-width: 180px;
-  max-width: 260px;
-  background: #111322;
-  border-radius: 12px;
-  padding: 12px 16px;
-  box-shadow: 0 12px 32px #0005;
-  z-index: 10;
-  border: var(--hair);
-  color: white;
-  font-size: 13px;
-  line-height: 1.4;
-  backdrop-filter: blur(12px) saturate(128%);
-}
-.peoplePanel h3 {
-  font-size: 14px;
-  margin: 0 0 8px 0;
-  color: #ff8051;
-  font-weight: 700;
-}
-.headerMember {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 4px 0;
-  padding: 4px 0;
-  border-bottom: var(--hair);
-}
-.headerMember:last-child {
-  border-bottom: none;
-  margin-bottom: 0;
-  padding-bottom: 0;
-}
-.headerMember .avatar {
-  width: 28px;
-  height: 28px;
-  font-size: 13px;
-  font-weight: 750;
-  background: #ff805146;
   border: var(--hair);
 }
-.headerMember .person b {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
+#participants {
+  margin: max(12px, env(safe-area-inset-top)) 12px auto auto;
+  max-width: min(360px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top));
+  padding: 10px 14px 14px;
+  border-radius: 20px;
 }
-.headerMember .person small {
-  font-size: 11px;
-  color: var(--dim);
+#participants::backdrop {
+  background: #07091855;
+  backdrop-filter: none;
 }
-.headerMember .voice-badge {
-  margin-left: auto;
-  font-size: 12px;
+#participants .heading {
+  margin: 0;
 }
-@media (max-width: 950px) {
+#participants h2 {
+  font-size: 18px;
+  letter-spacing: -0.4px;
+}
+#participants #people {
+  padding: 0;
+}
+#participants .member {
+  padding: 9px 0;
+  gap: 5px;
+}
+#participants .person {
+  font-size: 14px;
+}
+#participants .avatar {
+  width: 30px;
+  height: 30px;
+  font-size: 13px;
+}
+#participants .delegate {
+  padding-inline: 6px;
+}
+@media (width < 951px) {
+  aside nav {
+    display: none;
+  }
+  #room header {
+    gap: 8px;
+  }
+  .roomname small {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #chats {
+    padding: 12px;
+  }
+  .bubble span {
+    max-width: 80%;
+    padding: 6px 10px;
+    font-size: 13px;
+    line-height: 1.4;
+  }
   .watch {
     grid-template-columns: 100%;
     gap: 15px;
@@ -998,9 +971,6 @@ nav {
     min-height: 300px;
     height: max(320px, calc(100dvh - 56vw - 208px));
     border-radius: 22px;
-  }
-  .tab {
-    min-height: 38px;
   }
 }
 @media (max-height: 630px) and (orientation: landscape) {
@@ -1213,14 +1183,9 @@ nav {
   letter-spacing: -0.03em;
   border-radius: 4px;
 }
-#cc[aria-pressed='true'],
-#controls #quality {
-  color: #ffba98;
-}
-#cc[aria-pressed='true'] span {
-  background: #ffb089;
-  color: #211021;
-  border-color: #ffb089;
+#controls #cc[aria-pressed='true'] span {
+  background: #ffffff38;
+  box-shadow: 0 0 0 2px #ffffff24;
 }
 #controls #quality {
   width: auto;
@@ -1242,14 +1207,6 @@ nav {
 }
 .videoTitle b {
   font-size: 17px;
-}
-#streamFact {
-  display: block;
-  margin-top: 3px;
-  font-size: 13px;
-  color: #d1cedb;
-  letter-spacing: 0;
-  font-variant-numeric: tabular-nums;
 }
 #trackList,
 .levels,
@@ -1414,9 +1371,6 @@ nav {
     margin: 12px 1px;
     gap: 7px;
   }
-  #streamFact {
-    font-size: 12px;
-  }
   #panel .file {
     padding: 13px;
   }
@@ -1434,16 +1388,10 @@ nav {
 #panel .file span {
   max-width: 100%;
 }
-#controls #audioLanguage {
-  width: auto;
-  min-width: 34px;
-  padding: 0 6px;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 750;
-}
-#controls #audioLanguage[data-active='true'] {
-  color: #ffba98;
+#controls #audioLanguage[data-active='true'],
+#controls #fit[aria-pressed='true'] {
+  border-radius: 9px;
+  background: #ffffff20;
 }
 #panel #audioChoices {
   max-height: 47dvh;
@@ -1466,22 +1414,9 @@ nav {
   display: block;
   line-height: 1.4;
 }
-@container (max-width: 595px) {
-  #controls #audioLanguage span {
-    display: none;
-  }
-  #controls #audioLanguage {
-    min-width: 28px;
-    padding: 0 4px;
-  }
-}
 @container (max-width: 360px) {
   #controls button {
     width: 26px;
-  }
-  #controls #audioLanguage {
-    min-width: 25px;
-    padding: 0 2px;
   }
   #clock {
     font-size: 10px;
@@ -1490,28 +1425,6 @@ nav {
 
 #sharingNow {
   overflow-wrap: anywhere;
-}
-#streamFact {
-  display: inline-flex;
-  padding: 2px 0;
-  justify-content: flex-start;
-  text-align: left;
-  min-height: 26px;
-  margin: 0;
-  gap: 7px;
-  border-radius: 6px;
-  font-weight: 700;
-  color: #ffbf9c;
-}
-#streamFact::after {
-  content: '';
-  width: 6px;
-  height: 6px;
-  margin-top: -3px;
-  flex: none;
-  border-right: 1.7px solid currentColor;
-  border-bottom: 1.7px solid currentColor;
-  transform: rotate(45deg);
 }
 #controls #quality {
   border-radius: 9px;
@@ -1633,9 +1546,6 @@ nav {
 #stage:has(#qualityOptions:not([hidden])) #captionLayer {
   bottom: clamp(105px, 17%, 170px);
 }
-#fit[aria-pressed='true'] {
-  color: #ffb390;
-}
 #qualityOptions {
   position: absolute;
   z-index: 4;
@@ -1656,8 +1566,8 @@ nav {
   border-radius: 10px;
 }
 #qualityOptions button[aria-pressed='true'] {
-  color: #231414;
-  background: #ffad81;
+  color: #fff;
+  background: #ffffff30;
 }
 #controlTip {
   display: block;
@@ -1723,9 +1633,6 @@ nav {
   }
   #controls #quality {
     min-width: 41px;
-  }
-  #controls #audioLanguage {
-    min-width: 27px;
   }
   #controls #clock {
     font-size: 11px;
@@ -1802,11 +1709,6 @@ nav {
     white-space: nowrap;
     line-height: 1.35;
     font-size: clamp(15px, 1.15vw, 18px);
-  }
-  header #streamFact {
-    min-height: 21px;
-    padding: 0;
-    font-size: 12px;
   }
   header #voice button {
     min-height: 46px;

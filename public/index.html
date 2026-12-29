@@ -67,11 +67,17 @@
           </div>
         </div>
         <div class="roomname"><b id="title"></b><small id="linkState" role="status"></small></div>
-        <button id="invite" class="primary"><i data-i="Share2"></i>Invite</button>
-        <!-- Mobile people button: two-person outline icon, opens participants panel -->
-        <button id="headerPeople" class="round plain" aria-label="People" hidden>
-          <i data-i="UserRound"></i>
+        <button
+          id="headerPeople"
+          class="round plain"
+          aria-label="People"
+          aria-haspopup="dialog"
+          aria-controls="participants"
+          hidden
+        >
+          <i data-i="UsersRound"></i>
         </button>
+        <button id="invite" class="primary"><i data-i="Share2"></i>Invite</button>
       </header>
       <div class="watch">
         <section class="movie">
@@ -135,16 +141,6 @@
                     <rect x="3" y="12" width="5" height="9" rx="2" />
                     <rect x="16" y="12" width="5" height="9" rx="2" />
                   </svg>
-                  <!-- Headphone icon replacing text label -->
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    aria-hidden="true"
-                  >
-                    <path d="M12 1L3 5v6a2 2 0 0 0 2 2h3.28l.95 5a2 2 0 0 0 2 1.73h8a2 2 0 0 0 2-1.73l.95-5H21a2 2 0 0 0-2-2v-6a2 2 0 0 0-2-2h-3.28l-.95-5A2 2 0 0 0 6 6V3a2 2 0 0 0-2-2h-2.28l-.95-5A2 2 0 0 0 1 1z" />
-                  </svg>
                 </button>
                 <button
                   id="cc"
@@ -197,9 +193,6 @@
             <div class="videoTitle">
               <b id="filename"></b>
             </div>
-            <div id="streamFact" class="streamFact">
-              <b id="streamFactTitle" class="streamFactTitle">SyncRoom</b><small id="streamFactDetails" class="streamFactDetails"></small>
-            </div>
             <button id="localFile" class="glass" hidden>Open same file</button
             ><button class="glass" id="change"><i data-i="FolderOpen"></i>Change video</button>
           </div>
@@ -249,6 +242,14 @@
         </aside>
       </div>
     </main>
+    <dialog id="participants" class="glass" aria-labelledby="peopleTitle">
+      <div class="row heading">
+        <h2 id="peopleTitle">People</h2>
+        <button id="closePeople" class="round plain" aria-label="Close people">
+          <i data-i="X"></i>
+        </button>
+      </div>
+    </dialog>
     <dialog id="modal" class="glass" aria-labelledby="modalTitle">
       <div class="row heading">
         <h2 id="modalTitle"></h2>

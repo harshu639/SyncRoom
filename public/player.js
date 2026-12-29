@@ -120,7 +120,7 @@ function measureVideo() {
 }
 function closeQuality() {
   $('qualityOptions').hidden = true;
-  for (const id of ['quality', 'streamFact']) $(id).setAttribute('aria-expanded', 'false');
+  $('quality').setAttribute('aria-expanded', 'false');
 }
 function toggleQuality() {
   const open = $('qualityOptions').hidden;
@@ -132,7 +132,7 @@ function toggleQuality() {
   paintQuality();
   reveal();
   $('qualityOptions').hidden = false;
-  for (const id of ['quality', 'streamFact']) $(id).setAttribute('aria-expanded', 'true');
+  $('quality').setAttribute('aria-expanded', 'true');
 }
 function resetPlayerUI() {
   closeQuality();
@@ -147,10 +147,10 @@ function resetPlayerUI() {
 }
 function initPlayer() {
   const stage = $('stage');
-  $('quality').onclick = $('streamFact').onclick = toggleQuality;
+  $('quality').onclick = toggleQuality;
   for (const k of LEVELS) $('q' + k).onclick = () => setQuality(k);
   document.addEventListener('pointerdown', (e) => {
-    if (!e.target.closest('#quality,#streamFact,#qualityOptions') && !$('qualityOptions').hidden) {
+    if (!e.target.closest('#quality,#qualityOptions') && !$('qualityOptions').hidden) {
       closeQuality();
       reveal();
     }
@@ -222,6 +222,7 @@ function initPlayer() {
     if (
       !room ||
       modal.open ||
+      $('participants').open ||
       e.altKey ||
       e.ctrlKey ||
       e.metaKey ||

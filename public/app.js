@@ -1,7 +1,8 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const v = $('video'),
-  modal = $('modal');
+  modal = $('modal'),
+  participants = $('participants');
 const icon = (name, size = 20) =>
   '<svg width="' +
   size +
@@ -84,6 +85,7 @@ function error(text) {
 }
 function dialog(title, html, compact = false) {
   closeExit();
+  participants.close();
   modal.classList.toggle('tracks', compact);
   if (compact) positionTracks();
   $('modalTitle').textContent = title;
@@ -94,18 +96,19 @@ function dialog(title, html, compact = false) {
   $('close').focus({ preventScroll: true });
 }
 $('close').onclick = () => modal.close();
-modal.onclick = (e) => {
-  if (e.target === modal) {
-    const box = modal.getBoundingClientRect();
-    if (
-      e.clientX < box.left ||
-      e.clientX > box.right ||
-      e.clientY < box.top ||
-      e.clientY > box.bottom
-    )
-      modal.close();
-  }
-};
+function dismissOutside(e) {
+  const box = e.currentTarget;
+  if (e.target !== box) return;
+  const bounds = box.getBoundingClientRect();
+  if (
+    e.clientX < bounds.left ||
+    e.clientX > bounds.right ||
+    e.clientY < bounds.top ||
+    e.clientY > bounds.bottom
+  )
+    box.close();
+}
+modal.onclick = participants.onclick = dismissOutside;
 modal.onclose = () => {
   if (!modal.open) stopConversion();
   if (!room && socket) {
@@ -273,13 +276,19 @@ function arrangeRoom() {
     reactions = document.querySelector('.reactions'),
     details = document.querySelector('.details'),
     social = document.querySelector('.social');
+  // Move the actual roster so both layouts share live updates and host controls.
+  participants.close();
+  $('headerPeople').hidden = desktop.matches;
   if (desktop.matches) {
+    $('discussion').after($('people'));
     $('invite').before(title, $('voice'));
     details.prepend(reactions);
   } else {
+    participants.append($('people'));
     details.prepend(title);
     social.append(reactions, $('voice'));
   }
+  tab(true);
 }
 desktop.addEventListener('change', arrangeRoom);
 arrangeRoom();
@@ -386,7 +395,7 @@ function enter(data) {
   $('seek').disabled = !host();
   $('start').hidden = !host();
   $('chats').replaceChildren();
-  $('chatTab').click();
+  tab(true);
   if (!data.history?.length) {
     const empty = tag('div', 'empty', '');
     empty.innerHTML = icon('MessageCircle') + '<span>Send the first message</span>';
@@ -403,6 +412,7 @@ function enter(data) {
   else $('notice').textContent = 'Room connected. Waiting for the host’s video…';
 }
 function leave(reason, notify = true) {
+  participants.close();
   closeExit();
   clearPreview();
   stopVoice(false);
@@ -1018,30 +1028,15 @@ function roster(m) {
 }
 $('lock').onclick = () => send('lock', { locked: !locked });
 function tab(chat) {
-  // On mobile, always show chat and hide the tab bar
-  const isMobile = matchMedia('(max-width: 950px)').matches;
-  if (isMobile) {
-    // Mobile: always show chat, no tab bar
-    $('discussion').hidden = false;
-    $('people').hidden = true;
-    $('chatTab').hidden = true;
-    $('peopleTab').hidden = true;
-    // Show header people button, hide it on desktop
-    $('headerPeople').hidden = false;
-    $('chats').scrollTop = $('chats').scrollHeight;
-    return;
-  }
-  // Desktop behavior
+  if (!desktop.matches) chat = true;
   $('discussion').hidden = !chat;
-  $('people').hidden = chat;
+  $('people').hidden = desktop.matches && chat;
   $('chatTab').classList.toggle('active', chat);
   $('peopleTab').classList.toggle('active', !chat);
   if (chat) {
     $('unread').hidden = true;
     $('chats').scrollTop = $('chats').scrollHeight;
   }
-  // Hide header people button on desktop
-  $('headerPeople').hidden = true;
 }
 $('chatTab').onclick = () => tab(true);
 $('peopleTab').onclick = () => tab(false);
@@ -1062,54 +1057,20 @@ function previewChat(m) {
   $('chatPreview').append(item);
   previewTimeout = setTimeout(clearPreview, 4500);
 }
-let lastChatSender = null;
 function chat(m, live = false) {
   const box = $('chats'),
     mine = m.from === room.id;
   if (live && !mine) previewChat(m);
   box.querySelector('.empty')?.remove();
   const e = tag('div', 'bubble' + (mine ? ' mine' : ''), '');
-  // Show name only once per consecutive group from same sender
-  const senderLabel = mine ? 'You' : m.name;
-  // Reduce spacing if same sender as previous message
-  const bubbleClass = lastChatSender === (mine ? 'me' : m.name) ? ' bubble-same' : '';
-  e.classList.add(bubbleClass);
-  lastChatSender = mine ? 'me' : m.name;
-  e.append(
-    tag('small', '', senderLabel),
-    tag('span', '', m.text)
-  );
+  // Compare member IDs, including when two people choose the same name.
+  e.dataset.sender = m.from;
+  if (box.lastElementChild?.dataset.sender === m.from) e.classList.add('bubble-same');
+  e.append(tag('small', '', mine ? 'You' : m.name), tag('span', '', m.text));
   box.append(e);
   if (box.children.length > 180) box.firstChild.remove();
   box.scrollTop = box.scrollHeight;
   if ($('discussion').hidden) $('unread').hidden = false;
-}
-function renderHeaderParticipants() {
-  const headerMembers = $('#headerMembers');
-  if (!headerMembers) return;
-  headerMembers.replaceChildren();
-  const people = room?.people || [];
-  for (const p of people) {
-    const e = tag('div', 'headerMember', '');
-    const person = tag('div', 'person', '');
-    person.append(
-      tag('b', '', p.name + (p.id === room.id ? ' (you)' : '')),
-      tag(
-        'small',
-        '',
-        (p.host ? 'Host' : p.id === room.controller ? 'Controls' : '') +
-          (p.ready ? 'Ready' : 'Connecting')
-      )
-    );
-    e.append(tag('div', 'avatar', Array.from(p.name)[0].toUpperCase()), person);
-    if (p.voice) {
-      const badge = tag('span', '', '');
-      badge.innerHTML = icon(p.muted ? 'MicOff' : 'Mic', 16);
-      badge.title = p.muted ? 'Muted' : 'In voice';
-      e.append(badge);
-    }
-    headerMembers.append(e);
-  }
 }
 $('chatForm').onsubmit = (e) => {
   e.preventDefault();
@@ -1182,16 +1143,12 @@ $('invite').onclick = () => {
       navigator.share({ title: 'SyncRoom', url: $('inviteLink').value }).catch(() => {});
 };
 
-// Open compact participants panel from header
 $('headerPeople').onclick = () => {
-  // Create a compact panel in the header area
-  const panel = tag('div', 'peoplePanel', '');
-  panel.innerHTML = '<h3>Participants</h3><div id="headerMembers"></div>';
-  $('headerPeople').append(panel);
-  renderHeaderParticipants();
-  panel.hidden = false;
-  $('headerPeople').hidden = true;
+  closeExit();
+  closeQuality();
+  participants.showModal();
 };
+$('closePeople').onclick = () => participants.close();
 // Voice uses independent, opt-in peer connections so nobody needs
 // microphone access to watch. One caller per pair avoids offer glare.
 const calls = new Map();

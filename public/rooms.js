@@ -109,6 +109,7 @@ class RoomLink {
     this.schedule(25);
   }
   apply(d) {
+    this.confirmedMediaId = d.state?.mediaId;
     const signature = JSON.stringify([d.away, d.locked, d.controller, d.controlVersion, d.people]);
     if (this.roster !== signature || this.lost) {
       this.roster = signature;

@@ -266,8 +266,7 @@ function updateTrackUI() {
   const selected = audibleTrack(movieTracks);
   button.title = 'Audio · ' + audioChoiceName(selected);
   button.dataset.active = String(selected !== -1);
-  button.querySelector('span').textContent =
-    movieTracks.audio.length > 1 ? 'Audio · ' + movieTracks.audio.length : 'Audio';
+  button.setAttribute('aria-label', button.title);
   audioList();
   trackList();
 }
