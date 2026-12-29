@@ -55,6 +55,7 @@ body {
 }
 button,
 input,
+textarea,
 select {
   font: inherit;
   color: inherit;
@@ -302,7 +303,8 @@ select {
   font-size: 16px;
   font-weight: 550;
 }
-input::placeholder {
+input::placeholder,
+#message::placeholder {
   color: #c9c9d29c;
 }
 label {
@@ -707,6 +709,8 @@ nav {
   padding: 5px;
 }
 #message {
+  resize: none;
+  line-height: 24px;
   flex: 1;
   border: 0;
   background: none;
@@ -720,6 +724,26 @@ nav {
 #chatForm button {
   width: 40px;
   min-height: 40px;
+}
+@media (any-pointer: coarse) {
+  #chatForm {
+    position: relative;
+    padding: 0;
+  }
+  #message {
+    height: 50px;
+    padding: 13px 62px 13px 17px;
+    border-radius: inherit;
+    touch-action: manipulation;
+  }
+  #chatForm button {
+    position: absolute;
+    right: 5px;
+    top: 5px;
+  }
+  #message:focus + button {
+    pointer-events: none;
+  }
 }
 .member {
   padding: 14px 0;
@@ -793,43 +817,101 @@ nav {
   padding-inline: 6px;
 }
 @media (width < 951px) {
+  /* Keep room notices clear of the composer, even on short screens. */
+  body.inside #toast {
+    top: calc(max(10px, env(safe-area-inset-top)) + 64px);
+    bottom: auto;
+    pointer-events: none;
+    padding: 8px 14px;
+    font-size: 13px;
+    line-height: 1.4;
+    border-radius: 15px;
+    overflow-wrap: anywhere;
+  }
   aside nav {
     display: none;
   }
+  #room:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    padding: max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom));
+  }
   #room header {
     gap: 8px;
+    margin-bottom: 10px;
   }
   .roomname small {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .roomname #filename {
+    font-size: 16px;
+    letter-spacing: -0.35px;
+    line-height: 1.35;
+  }
+  .roomname .videoTitle:has(#filename:not(:empty)) + #title,
+  .movie .details {
+    display: none;
+  }
+  #modalTitle {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #modal #localFile {
+    display: none;
+  }
+  #modal #panel:has(#inviteCard) + #localFile {
+    display: flex;
+    width: 100%;
+    margin-top: 12px;
+  }
   #chats {
-    padding: 12px;
+    padding: 13px 14px;
+  }
+  .bubble small {
+    font-size: 12px;
   }
   .bubble span {
-    max-width: 80%;
-    padding: 6px 10px;
-    font-size: 13px;
+    max-width: 82%;
+    padding: 8px 13px;
+    font-size: 15px;
     line-height: 1.4;
   }
-  .watch {
-    grid-template-columns: 100%;
-    gap: 15px;
+  .bubble-same:not(:first-child) {
+    margin-top: 4px;
   }
-  aside.glass {
-    height: max(380px, calc(100dvh - 56vw - 236px));
+  .watch {
+    flex: 1;
+    grid-template-columns: 100%;
+    grid-template-rows: auto minmax(235px, 1fr);
+    gap: 10px;
+    min-height: 0;
+  }
+  .watch aside.glass {
+    align-self: stretch;
+    height: auto;
+    max-height: none;
+    min-height: 0;
   }
   #stage:not(:fullscreen):not(.expanded) {
     margin-inline: -12px;
     border-radius: 0;
     max-height: 100dvh;
   }
-  #room {
-    padding: 14px 12px;
+  .movie .social {
+    margin-top: 10px;
+    gap: 6px;
+    flex-wrap: nowrap;
   }
-  #room header {
-    margin-bottom: 16px;
+  .social #change {
+    width: 38px;
+    min-height: 38px;
+    padding: 0;
+  }
+  .social #change span {
+    display: none;
   }
   #intro {
     padding-left: 0;
@@ -913,9 +995,6 @@ nav {
     padding: 23px;
     border-radius: 28px;
   }
-  #room {
-    padding: 15px 12px;
-  }
   .roomname b {
     font-size: 17px;
   }
@@ -968,8 +1047,6 @@ nav {
     font-size: 18px;
   }
   aside.glass {
-    min-height: 300px;
-    height: max(320px, calc(100dvh - 56vw - 208px));
     border-radius: 22px;
   }
 }
@@ -1043,6 +1120,7 @@ nav {
 }
 @media (max-width: 650px) {
   .social .reactions {
+    min-width: 0;
     flex: 1;
     gap: 4px;
   }
@@ -1112,6 +1190,13 @@ nav {
   font-size: 14px;
 }
 @media (max-width: 375px) {
+  #room #invite {
+    padding-inline: 10px;
+    gap: 5px;
+  }
+  #room #invite svg {
+    display: none;
+  }
   #network {
     padding: 0 8px;
   }

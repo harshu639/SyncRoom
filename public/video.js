@@ -226,8 +226,40 @@ function paceFeed(feed) {
     if (callback != null) v.cancelVideoFrameCallback?.(callback);
   };
 }
+// A media element track is driven by the decoder, even when browser painting
+// and JS timers are throttled. Audio stays on the per-listener Web Audio graph.
+let directFeed, failedSource;
+function movieFeed() {
+  if (directFeed?.track.readyState === 'live') return directFeed;
+  if (!v.captureStream || !v.currentSrc || failedSource === v.currentSrc) return null;
+  let stream;
+  try {
+    stream = v.captureStream();
+    for (const audio of stream.getAudioTracks()) audio.stop();
+    const track = stream.getVideoTracks()[0];
+    if (!track || track.readyState !== 'live') throw Error('No movie track');
+    track.contentHint = 'motion';
+    const source = v.currentSrc;
+    directFeed = { stream, track, draw() {} };
+    track.onended = () => {
+      if (directFeed?.track !== track || v.currentSrc !== source) return;
+      failedSource = source;
+      directFeed = null;
+      for (const p of peers.values()) {
+        if (p.sender?.track === track) resizeFeed(p, p.level);
+      }
+    };
+    return directFeed;
+  } catch {
+    stream?.getTracks().forEach((t) => t.stop());
+    failedSource = v.currentSrc;
+    return null;
+  }
+}
 const canvases = new Map();
 function getFeed(level) {
+  const direct = movieFeed();
+  if (direct) return direct;
   if (canvases.has(level)) return canvases.get(level);
   if (!v.videoWidth || !v.videoHeight) throw Error('Wait for the video to load.');
   const canvas = document.createElement('canvas');
@@ -259,6 +291,11 @@ function getFeed(level) {
   return feed;
 }
 function releaseFeeds() {
+  if (!peers.size && directFeed) {
+    directFeed.track.onended = null;
+    directFeed.stream.getTracks().forEach((t) => t.stop());
+    directFeed = null;
+  }
   for (const [level, f] of canvases) {
     if ([...peers.values()].some((p) => p.sender?.track === f.track || p.changingTo === level))
       continue;
@@ -285,9 +322,22 @@ async function limitSender(p) {
       const settings = tx.getParameters();
       if (!settings.encodings?.length) return;
       if (usePreference) settings.degradationPreference = 'maintain-resolution';
+      const native = directFeed && tx.track === directFeed.track;
+      const size = tx.track.getSettings?.() || {};
+      const width = size.width || v.videoWidth;
+      const height = size.height || v.videoHeight;
+      // Bound both axes without enlarging small files or stretching widescreen movies.
+      const scale = native
+        ? Math.max(
+            1,
+            Math.max(width, height) / Math.round(p.level * 16 / 9),
+            Math.min(width, height) / p.level
+          )
+        : 1;
       for (const enc of settings.encodings) {
         enc.maxBitrate = p.level === 720 ? 2450000 : 5200000;
         enc.maxFramerate = 30;
+        enc.scaleResolutionDownBy = scale;
       }
       await tx.setParameters(settings);
       return;
@@ -313,14 +363,14 @@ async function resizeFeed(p, level) {
     p.queuedLevel = level;
     return;
   }
-  if (level === p.level) {
+  if (level === p.level && p.sender.track?.readyState === 'live') {
     reportLevel(p);
     return;
   }
   p.changingTo = level;
   try {
     const feed = getFeed(level);
-    await p.sender.replaceTrack(feed.track);
+    if (p.sender.track !== feed.track) await p.sender.replaceTrack(feed.track);
     if (peers.get(p.id) !== p) return;
     p.level = level;
     p.delivery = null;

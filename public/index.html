@@ -10,7 +10,7 @@
       name="description"
       content="Watch a local movie with synchronized controls and chat across browsers."
     />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=mobile5" />
     <script defer src="/icons.js"></script>
     <script defer src="/files.js"></script>
     <script defer src="/video.js"></script>
@@ -20,7 +20,7 @@
     <script defer src="/audio.js"></script>
     <script defer src="/tracks.js"></script>
     <script defer src="/player.js"></script>
-    <script defer src="/app.js"></script>
+    <script defer src="/app.js?v=mobile4"></script>
   </head>
   <body>
     <div id="sky"></div>
@@ -194,7 +194,7 @@
               <b id="filename"></b>
             </div>
             <button id="localFile" class="glass" hidden>Open same file</button
-            ><button class="glass" id="change"><i data-i="FolderOpen"></i>Change video</button>
+            ><button class="glass" id="change" aria-label="Change video" title="Change video"><i data-i="FolderOpen"></i><span>Change video</span></button>
           </div>
           <div class="social">
             <div class="reactions" aria-label="Send reaction"></div>
@@ -223,15 +223,18 @@
               role="log"
               aria-live="polite"
             ></div>
-            <form id="chatForm">
-              <input
+            <div id="chatForm" role="group" aria-label="Send a message">
+              <textarea
                 id="message"
+                rows="1"
+                enterkeyhint="enter"
                 placeholder="Message the room"
                 autocomplete="off"
                 maxlength="500"
                 aria-label="Your message"
-              /><button class="round primary" aria-label="Send"><i data-i="Send"></i></button>
-            </form>
+              ></textarea>
+              <button type="button" class="round primary" aria-label="Send"><i data-i="Send"></i></button>
+            </div>
           </div>
           <div id="people" hidden>
             <div id="members"></div>

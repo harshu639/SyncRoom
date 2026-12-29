@@ -282,11 +282,13 @@ function arrangeRoom() {
   if (desktop.matches) {
     $('discussion').after($('people'));
     $('invite').before(title, $('voice'));
-    details.prepend(reactions);
+    details.append(reactions, $('localFile'), $('change'));
   } else {
     participants.append($('people'));
-    details.prepend(title);
-    social.append(reactions, $('voice'));
+    $('title').before(title);
+    // Keep the actual file control outside the replaceable dialog body.
+    $('panel').after($('localFile'));
+    social.append(reactions, $('change'), $('voice'));
   }
   tab(true);
 }
@@ -539,20 +541,21 @@ async function useCopy(f, state) {
       $('notice').textContent = 'Could not load the sample. Tap resync to retry.';
   }
 }
-$('localFile').onclick = () =>
-  latest?.sample
-    ? useCopy(null, latest)
-    : choose(async (f) => {
-        try {
-          const state = latest;
-          if (!state || f.size !== state.size)
-            throw Error('Choose the same file as the host. This file has a different size.');
-          await inspect(f);
-          await useCopy(f, state);
-        } catch (e) {
-          error(e.message);
-        }
-      });
+$('localFile').onclick = () => {
+  if (modal.open) modal.close();
+  if (latest?.sample) return useCopy(null, latest);
+  choose(async (f) => {
+    try {
+      const state = latest;
+      if (!state || f.size !== state.size)
+        throw Error('Choose the same file as the host. This file has a different size.');
+      await inspect(f);
+      await useCopy(f, state);
+    } catch (e) {
+      error(e.message);
+    }
+  });
+};
 function blockedStream() {
   clearTimeout(repair);
   if (latest?.sample && !localMode) {
@@ -562,7 +565,9 @@ function blockedStream() {
   }
   $('linkState').textContent = 'In room · direct video unavailable';
   $('notice').textContent =
-    'The room is connected, but the video stream is blocked. Open the same file here or tap resync.';
+    desktop.matches
+      ? 'The stream is blocked. Open the same file or tap resync.'
+      : 'The stream is blocked. Tap Invite → Open same file or tap resync.';
   $('localFile').hidden = false;
 }
 function recover() {
@@ -1072,12 +1077,55 @@ function chat(m, live = false) {
   box.scrollTop = box.scrollHeight;
   if ($('discussion').hidden) $('unread').hidden = false;
 }
-$('chatForm').onsubmit = (e) => {
-  e.preventDefault();
-  const text = $('message').value.trim();
+// A single-line input can trigger the phone keyboard's Done action even
+// without a DOM blur. Keep a textarea editing session alive across sends.
+const composer = $('message');
+const sendButton = $('chatForm').querySelector('button');
+function sendMessage() {
+  if (document.activeElement !== composer) composer.focus({ preventScroll: true });
+  const text = composer.value.trim();
   if (!text) return;
-  if (send('chat', { text })) $('message').value = '';
+  if (send('chat', { text })) composer.value = '';
   else toast('Reconnecting. Send again in a moment.');
+}
+sendButton.onclick = sendMessage;
+sendButton.onmousedown = (e) => {
+  if (e.button === 0 && document.activeElement === composer) e.preventDefault();
+};
+// While typing on a touch device the orange icon overlays the textarea's
+// right padding. The OS sees a tap on the same editable field throughout.
+// The real button remains available to keyboard and screen reader users.
+function inSendArea(e) {
+  const r = sendButton.getBoundingClientRect();
+  return e.clientX >= r.left - 3 && e.clientX <= r.right + 3 &&
+    e.clientY >= r.top - 3 && e.clientY <= r.bottom + 3;
+}
+let sendPress = null;
+composer.onpointerdown = (e) => {
+  sendPress = null;
+  if (document.activeElement !== composer || !e.isPrimary || e.button !== 0 ||
+      getComputedStyle(sendButton).pointerEvents !== 'none' || !inSendArea(e)) return;
+  sendPress = { id: e.pointerId, x: e.clientX, y: e.clientY };
+};
+composer.onpointercancel = composer.onblur = () => { sendPress = null; };
+composer.onpointerup = (e) => {
+  const press = sendPress;
+  sendPress = null;
+  if (!press || press.id !== e.pointerId || !inSendArea(e) ||
+      Math.hypot(e.clientX - press.x, e.clientY - press.y) > 14) return;
+  sendMessage();
+};
+composer.onkeydown = (e) => {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.shiftKey) return;
+  e.preventDefault();
+  if (!e.repeat) sendMessage();
+};
+// Some phone keyboards insert line breaks without a normal Enter key event.
+composer.onbeforeinput = (e) => {
+  if (e.isComposing || !e.cancelable || !['insertParagraph', 'insertLineBreak'].includes(e.inputType))
+    return;
+  e.preventDefault();
+  sendMessage();
 };
 for (const symbol of ['❤️', '😂', '😮', '🔥', '👏', '🍿']) {
   const b = tag('button', 'glass', symbol);
@@ -1102,6 +1150,7 @@ $('invite').onclick = () => {
       (navigator.share ? btn('share', 'Share', 'Share2', 'outline') : '') +
       '</div>'
   );
+  if (!desktop.matches) $('modalTitle').textContent = 'Invite to ' + room.title;
   $('code').textContent = room.code;
   $('inviteLink').value = link;
   $('inviteLink').readOnly = true;
