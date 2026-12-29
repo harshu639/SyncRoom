@@ -702,6 +702,10 @@ nav {
   margin-top: 2px !important;
   margin-bottom: 8px !important;
 }
+.bubble-same {
+  margin-top: 2px !important;
+  margin-bottom: 8px !important;
+}
 #chatForm {
   display: flex;
   gap: 5px;
