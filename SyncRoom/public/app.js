@@ -1072,21 +1072,50 @@ function chat(m, live = false) {
   box.scrollTop = box.scrollHeight;
   if ($('discussion').hidden) $('unread').hidden = false;
 }
-// Keep the keyboard open by preventing Send from taking focus before the click.
+// A single-line input can trigger the phone keyboard's Done action even
+// without a DOM blur. Keep a textarea editing session alive across sends.
+const composer = $('message');
 const sendButton = $('chatForm').querySelector('button');
-for (const event of ['pointerdown', 'mousedown']) {
-  sendButton.addEventListener(event, (e) => {
-    if (e.button === 0 && document.activeElement === $('message')) e.preventDefault();
-  });
-}
-$('chatForm').onsubmit = (e) => {
-  e.preventDefault();
-  const input = $('message');
-  input.focus({ preventScroll: true });
-  const text = input.value.trim();
+function sendMessage() {
+  if (document.activeElement !== composer) composer.focus({ preventScroll: true });
+  const text = composer.value.trim();
   if (!text) return;
-  if (send('chat', { text })) input.value = '';
+  if (send('chat', { text })) composer.value = '';
   else toast('Reconnecting. Send again in a moment.');
+}
+sendButton.onclick = sendMessage;
+sendButton.onmousedown = (e) => {
+  if (e.button === 0 && document.activeElement === composer) e.preventDefault();
+};
+// Cancel the native tap before it can dismiss the keyboard. Commit only
+// on release inside the button, and leave accessibility clicks intact.
+let sendTouch = null;
+sendButton.addEventListener('touchstart', (e) => {
+  sendTouch = null;
+  if (document.activeElement !== composer || e.touches.length !== 1 || !e.cancelable) return;
+  e.preventDefault();
+  sendTouch = e.touches[0].identifier;
+}, { passive: false });
+sendButton.ontouchcancel = () => { sendTouch = null; };
+sendButton.addEventListener('touchend', (e) => {
+  const t = e.changedTouches[0];
+  if (sendTouch !== t.identifier) return;
+  sendTouch = null;
+  e.preventDefault();
+  if (!e.touches.length && sendButton.contains(document.elementFromPoint(t.clientX, t.clientY)))
+    sendMessage();
+}, { passive: false });
+composer.onkeydown = (e) => {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.shiftKey) return;
+  e.preventDefault();
+  if (!e.repeat) sendMessage();
+};
+// Some phone keyboards insert line breaks without a normal Enter key event.
+composer.onbeforeinput = (e) => {
+  if (e.isComposing || !e.cancelable || !['insertParagraph', 'insertLineBreak'].includes(e.inputType))
+    return;
+  e.preventDefault();
+  sendMessage();
 };
 for (const symbol of ['❤️', '😂', '😮', '🔥', '👏', '🍿']) {
   const b = tag('button', 'glass', symbol);

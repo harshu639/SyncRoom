@@ -55,6 +55,7 @@ body {
 }
 button,
 input,
+textarea,
 select {
   font: inherit;
   color: inherit;
@@ -302,7 +303,8 @@ select {
   font-size: 16px;
   font-weight: 550;
 }
-input::placeholder {
+input::placeholder,
+#message::placeholder {
   color: #c9c9d29c;
 }
 label {
@@ -707,6 +709,8 @@ nav {
   padding: 5px;
 }
 #message {
+  resize: none;
+  line-height: 24px;
   flex: 1;
   border: 0;
   background: none;

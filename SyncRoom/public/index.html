@@ -223,15 +223,18 @@
               role="log"
               aria-live="polite"
             ></div>
-            <form id="chatForm">
-              <input
+            <div id="chatForm" role="group" aria-label="Send a message">
+              <textarea
                 id="message"
+                rows="1"
+                enterkeyhint="enter"
                 placeholder="Message the room"
                 autocomplete="off"
                 maxlength="500"
                 aria-label="Your message"
-              /><button class="round primary" aria-label="Send"><i data-i="Send"></i></button>
-            </form>
+              ></textarea>
+              <button type="button" class="round primary" aria-label="Send"><i data-i="Send"></i></button>
+            </div>
           </div>
           <div id="people" hidden>
             <div id="members"></div>
