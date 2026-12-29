@@ -79,8 +79,11 @@ function renderCaptions() {
   const message =
     chosen && v.readyState >= 2 ? lineAt(chosen.cues, playbackTime() - captionOffset) : '';
   if ($('captionText').textContent !== message) $('captionText').textContent = message;
-  $('cc').setAttribute('aria-pressed', String(!!chosen));
-  $('cc').title = chosen ? 'Subtitles · ' + chosen.name : 'Subtitles off';
+  const cc = $('cc');
+  const pressed = String(!!chosen);
+  const title = chosen ? 'Subtitles · ' + chosen.name : 'Subtitles off';
+  if (cc.getAttribute('aria-pressed') !== pressed) cc.setAttribute('aria-pressed', pressed);
+  if (cc.title !== title) cc.title = title;
 }
 function setTrack(id, name, text, activate) {
   const cues = parseCaptions(text);

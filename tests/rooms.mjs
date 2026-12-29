@@ -25,7 +25,11 @@ const join = async (code) => (await post({ type: 'join', name: 'Guest', code }))
 const poll = ({ code, secret }, ...ops) => post({ code, secret, type: 'poll', ops });
 test('service check and every asset used by the app', async () => {
   assert.deepEqual(await (await get('/health')).json(), { ok: true });
+  const build = await get('/version');
+  assert.equal(await build.text(), 'SyncRoom join3 verified');
+  assert.equal(build.headers.get('cache-control'), 'no-store');
   for (const f of [
+    '/frame-clock.js',
     '/',
     '/app.js',
     '/player.js',

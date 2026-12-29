@@ -4,7 +4,9 @@ Watch a file from your laptop with someone on a phone. Both people use their bro
 
 ## Updating an existing Render deployment
 
-Extract this ZIP and upload its contents to the root of your existing GitHub repository. Include the entire public and src folders, especially public/player.js, plus package.json and package-lock.json. Commit to the branch Render already uses. Keep the same commands and existing service. With auto-deploy disabled, use **Manual Deploy → Deploy latest commit**. Wait for the deployment to go live, refresh each browser and create a fresh room. Updating ends active rooms.
+This archive has no enclosing folder. Copy its contents into the existing repository so that package.json and the public and src folders sit directly in the project root. Preserve the existing .git directory. Commit to the branch connected to Render. Deploying ends active rooms.
+
+After Render marks the new commit Live, open /version on the same domain as your room. It should say "SyncRoom join3 verified". A missing page or a different result means you should check the deployed commit and root directory. Close old tabs and start a fresh room. No extra setting is required.
 
 ## Put it online for free with Render
 
@@ -22,7 +24,7 @@ Render's free service sleeps after 15 minutes without incoming traffic. Allow ab
 1. On the laptop, use Chrome or Edge. Choose **Create room**, enter your name and select a video. For a quick test, use the silent 30-second sample.
 2. Open **Invite**. Scan the QR code on the phone or open the link in Chrome. Enter a name and join. Use a fresh code from the same website on both devices. Old codes belong to their original server.
 3. On the laptop, press play. If your phone blocks audio, tap the speaker to enable sound. Keep the host tab visible. If you want to prevent more joins, open **People → Lock room**.
-4. For a real stream test, use your own file or tap **Quality** below the video on the phone while playing the sample and select **720p**. Then try **1080p**. Look below the video for the received resolution. By default the sample plays from a synchronized copy on each device.
+4. To test streaming, host your own movie and join from a phone. Start on **Auto** and try **720p** and **1080p** using the quality button beside **CC**. The sample normally plays from a local copy on each device.
 
 ### Share control with one friend
 
@@ -48,17 +50,19 @@ Use the upper-left exit button, then **Stay**, **Leave room** as a viewer or **E
 
 ### Playback and chat
 
-On desktop the filename, quality and **Join call** now sit in the top bar. Hover over a long filename to see it in full. Reactions stay below the movie. In fullscreen, the latest incoming chat appears at the top left for 4.5 seconds. The preview shows up to two lines and can be seen by anyone looking at your screen. Full messages stay in Chat. On smaller screens the title and call controls remain below the player.
+On desktop the filename and **Join call** sit in the top bar. Hover over a long filename to see it in full. On mobile the filename is in the header and the microphone is beside the reactions. In fullscreen, the latest incoming chat appears at the top left for 4.5 seconds. The preview shows up to two lines and can be seen by anyone looking at your screen. Full messages stay in Chat.
 
-The host follows new video frames when the browser supports it. A timer covers browsers without frame callbacks. Keep the host tab visible for best results. Live viewers automatically request a small buffer for both movie audio and video where supported, starting at 180 ms. It can rise to 420 ms after repeated network trouble and gradually return when the connection settles. The player uses measured buffering to adjust subtitle timing. The browser controls actual delay. Voice chat and local file playback keep their own timing.
+Sharing starts automatically once the host has a decoded frame. SyncRoom draws the picture on a canvas and sends that stream to viewers. People watching at the same resolution share one capture loop. Audio still uses the selected track for each listener. A background worker helps when the browser pauses frame callbacks. A fully suspended tab cannot stream, so keep the host tab visible if switching tabs interrupts playback.
 
-For a quick test, play a real movie and leave quality on **Auto**. If your phone still skips frames, try **720p**. For a local copy on each device use **Open same file** on the phone.
+On supported browsers the viewer requests an 800 ms buffer for both movie audio and video. Repeated delivery problems or a major stall can raise the target to 1,200 ms. It gradually returns to 800 ms on a stable connection. The browser controls actual delay. SyncRoom uses measured buffering for subtitle timing when available. Voice chat and local playback keep their own timing.
+
+After updating, reload both devices and start a fresh room with **Auto** selected. If playback still skips, try **720p**. When both people have the film, use **Invite** → **Open same file** on the phone to play it locally with synchronized controls.
 
 ### Quality
 
-Tap **Quality** below the filename or use the quality button next to **CC** in the player. You can change the setting at any time. Each new room starts on **Auto**. During local playback, choosing any stream quality starts a live connection to the host.
+Use the quality button next to **CC** in the player. You can change the setting at any time. Each new room starts on **Auto**. During local playback, choosing a stream quality starts a live connection to the host.
 
-- **Auto** starts each live stream at 720p. It checks connection quality and playback roughly every two seconds. It can move to 1080p after about eight seconds of good conditions. Packet loss, high latency, encoder load, freezes or dropped frames can bring it back to 720p. After that it waits for a longer stable period before upgrading again.
+- **Auto** starts each live stream at 720p. It checks conditions roughly every two seconds. An upgrade to 1080p requires about eight stable seconds and an estimated 6 Mbps of available outgoing bandwidth. With no bandwidth estimate, Auto stays at 720p. Congestion, slow encoding or decoding, freezes and dropped frames can bring it back to 720p. After a downgrade it waits longer before upgrading again.
 - **720p** uses less upload and download bandwidth.
 - **1080p** requests the highest available target. Select **Auto** again to resume automatic switching.
 

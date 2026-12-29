@@ -594,18 +594,39 @@ function requestStream() {
   }
   paintQuality();
   $('notice').textContent = 'Room connected. Starting the video stream…';
-  send('signal', {
-    to: room.host,
-    data: { start: true, mediaId, quality: qualityChosen ? quality : null },
-  });
+  const token = mediaToken;
+  function waiting() {
+    return token === mediaToken && room && !host() && !away && !localMode &&
+      (!v.srcObject || v.readyState < 2);
+  }
+  function start() {
+    send('signal', {
+      to: room.host,
+      data: { start: true, mediaId, quality: qualityChosen ? quality : null },
+    });
+  }
+  function timeout() {
+    if (!waiting()) return;
+    if (latest.sample) {
+      useCopy(null, latest);
+      toast('Direct stream unavailable. Playing the local sample.');
+    } else if (!peers.has(room.host)) {
+      $('linkState').textContent = 'Waiting for host';
+      $('notice').textContent = 'No response from the host. Check that the host tab is still open.';
+    } else blockedStream();
+  }
+  start();
   repair = setTimeout(() => {
-    if (room && !host() && !localMode && (!v.srcObject || v.readyState < 2)) {
-      if (latest.sample) {
-        useCopy(null, latest);
-        toast('Direct stream unavailable. Playing the local sample.');
-      } else blockedStream();
+    if (!waiting()) return;
+    // Retry a missing offer once. Never replace a connection that is starting.
+    if (!peers.has(room.host) && !socket?.lost) {
+      $('notice').textContent = 'Waiting for the host. Retrying…';
+      start();
+      repair = setTimeout(timeout, 14000);
+    } else {
+      repair = setTimeout(timeout, 7000);
     }
-  }, 14000);
+  }, 7000);
 }
 function makePeer(id, session) {
   forget(id);
@@ -659,14 +680,17 @@ async function signal(id, data) {
     const p = makePeer(id, Date.now() + '-' + ++version);
     try {
       transmit(p, data.quality);
+      const offer = await p.pc.createOffer();
+      if (peers.get(id) !== p) return;
+      await p.pc.setLocalDescription(offer);
+      if (peers.get(id) === p) p.describe();
     } catch {
+      // A late failure from a previous movie must not disconnect its replacement.
+      if (peers.get(id) !== p) return;
       p.tell({ unavailable: true });
       forget(id);
-      toast('Video capture failed. Keep the host tab visible and retry in Chrome.');
-      return;
+      toast('Could not start sharing. Ask the viewer to reconnect.');
     }
-    await p.pc.setLocalDescription(await p.pc.createOffer());
-    p.describe();
     return;
   }
   let p = peers.get(id);
@@ -703,12 +727,15 @@ function resetMedia() {
   $('filename').title = $('filename').textContent = '';
   $('notice').textContent = '';
 }
+let announcedMovie = null;
 function loadHost(f) {
+  // Stop the outgoing frame loop before detaching its source.
+  for (const id of peers.keys()) forget(id);
   resetMedia();
+  announcedMovie = null;
   playerFile = f;
   resetCaptions(f === sampleFile);
   mediaId = Date.now().toString(36) + '-' + ++version;
-  for (const id of peers.keys()) forget(id);
   $('filename').title = $('filename').textContent = f.name;
   setMonitorMuted(false);
   objectURL = URL.createObjectURL(f);
@@ -738,6 +765,12 @@ $('change').onclick = () =>
   });
 function broadcast() {
   if (!host() || !playerFile || !Number.isFinite(v.duration) || v.readyState < 1) return;
+  // loadedmetadata can precede the first drawable image. Once the movie has
+  // started, keep sending pause/buffering status even during a seek.
+  if (announcedMovie !== mediaId) {
+    if (v.readyState < 2 || !v.videoWidth || !v.videoHeight || v.seeking) return;
+    announcedMovie = mediaId;
+  }
   sendInstant();
   send('sync', {
     state: {
@@ -800,12 +833,14 @@ function time(n) {
 function clock() {
   const dur = host() ? v.duration : latest?.duration;
   if (!Number.isFinite(dur)) return;
-  $('seek').max = dur;
-  if (!seeking) $('seek').value = playbackTime();
-  if (!seeking) {
-    $('clock').textContent = time(playbackTime()) + ' / ' + time(dur);
-    drawProgress();
-  }
+  if (seeking) return;
+  const pos = playbackTime();
+  const label = time(pos) + ' / ' + time(dur);
+  if ($('clock').textContent !== label) $('clock').textContent = label;
+  const slider = $('seek');
+  if (slider.max !== String(dur)) slider.max = dur;
+  slider.value = pos;
+  drawProgress();
 }
 function updateButtons() {
   updateTransport();
@@ -831,6 +866,7 @@ for (const event of [
   'seeking',
   'waiting',
   'loadedmetadata',
+  'loadeddata',
   'canplay',
   'ended',
 ]) {
@@ -867,7 +903,11 @@ v.onerror = () => {
     send('ready', { ready: false });
   }
 };
-v.ontimeupdate = clock;
+// A live stream already has a movie-clock tick independent of the
+// element's WebRTC uptime. Avoid a second progress redraw on every frame.
+v.ontimeupdate = () => {
+  if (!v.srcObject) clock();
+};
 $('start').onclick = $('play').onclick = toggle;
 $('mute').onclick = () => {
   if (!deviceVolume) {
@@ -966,7 +1006,13 @@ function roster(m) {
   for (const id of peers.keys()) if (!ids.has(id)) forget(id);
   if (!host() && wasAway && !away && !localMode && peers.get(room.host)?.dc?.readyState !== 'open')
     requestStream();
-  if (!host() && away) v.pause();
+  if (!host() && away) {
+    v.pause();
+    if (!v.srcObject && !localMode) {
+      clearTimeout(repair);
+      $('notice').textContent = 'Waiting for the host to reconnect…';
+    }
+  }
   if (!host() && !away && wasAway && v.srcObject) v.play().catch(() => {});
   paintQuality();
   $('linkState').textContent = away

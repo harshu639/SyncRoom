@@ -174,7 +174,7 @@ test('buffering honors browser units and unavailable controls', () => {
   assert.equal(media.bufferMovie(null, 180), false);
 });
 test('receiver adjusts audio and video together only for sustained jitter, then recovers', () => {
-  const pair = [{ jitterBufferTarget: 180 }, { jitterBufferTarget: 180 }];
+  const pair = [{ jitterBufferTarget: 800 }, { jitterBufferTarget: 800 }];
   const p = {
     pc: { getReceivers: () => pair },
     bufferSupported: true,
@@ -188,28 +188,28 @@ test('receiver adjusts audio and video together only for sustained jitter, then 
     );
   step(0.08);
   assert.equal(p.bufferSeconds, 0.25);
-  assert.equal(pair[0].jitterBufferTarget, 180);
+  assert.equal(pair[0].jitterBufferTarget, 800);
   step(0.01);
   step(0.08);
-  assert.equal(pair[0].jitterBufferTarget, 180);
+  assert.equal(pair[0].jitterBufferTarget, 800);
   step(0.08);
   assert.deepEqual(
     pair.map((r) => r.jitterBufferTarget),
-    [300, 300]
+    [1000, 1000]
   );
   for (let i = 0; i < 8; i++) step(0.09);
   assert.deepEqual(
     pair.map((r) => r.jitterBufferTarget),
-    [420, 420]
+    [1200, 1200]
   );
   for (let i = 0; i < 11; i++) step(0.01);
-  assert.equal(pair[1].jitterBufferTarget, 420);
+  assert.equal(pair[1].jitterBufferTarget, 1200);
   step(0.01);
-  assert.equal(pair[1].jitterBufferTarget, 360);
+  assert.equal(pair[1].jitterBufferTarget, 1100);
   for (let i = 0; i < 50; i++) step(0.01);
   assert.deepEqual(
     pair.map((r) => r.jitterBufferTarget),
-    [180, 180]
+    [800, 800]
   );
 });
 test('guest movie time accounts for measured delay without moving behind a resume point', () => {
@@ -232,4 +232,207 @@ test('guest movie time accounts for measured delay without moving behind a resum
   assert.equal(ctx.playbackTime(), 5);
   ctx.v.srcObject = null;
   assert.equal(ctx.playbackTime(), 15);
+});
+
+test('Auto resists low-RTT upgrades without bandwidth and reacts to actual decoder stalls', () => {
+  const state = { level: 720 };
+  const step = (m) => (state.level = media.adaptQuality(state, m, 'auto', null));
+  for (const capacity of [0, 5000000]) {
+    for (let i = 0; i < 8; i++) assert.equal(step({ capacity, receiving: true, rtt: 0.02 }), 720);
+  }
+  for (let i = 0; i < 4; i++) step({ capacity: 6500000, receiving: true });
+  assert.equal(state.level, 1080);
+  const slow = media.deliverySample(
+    { id: 1, framesDecoded: 100, totalDecodeTime: 1 },
+    { id: 1, framesDecoded: 148, totalDecodeTime: 2.8, framesPerSecond: 24 }
+  );
+  assert.equal(slow.struggling, true);
+  assert.equal(step(slow), 1080);
+  assert.equal(step(slow), 720);
+  const freeze = media.deliverySample(
+    { id: 1, freezeCount: 0, totalFreezesDuration: 0 },
+    { id: 1, freezeCount: 1, totalFreezesDuration: 0.51 }
+  );
+  assert.equal(freeze.stalled, true);
+  state.level = 1080;
+  assert.equal(step(freeze), 720);
+  assert.equal(media.adaptQuality(state, freeze, 'auto', '1080'), 1080);
+});
+
+test('severe stalls grow the buffer without requiring new decoded frames', () => {
+  const receivers = [{ jitterBufferTarget: 800 }, { jitterBufferTarget: 800 }];
+  const p = { pc: { getReceivers: () => receivers }, bufferSupported: true,
+    previousVideo: { jitterBufferEmittedCount: 20, jitterBufferDelay: 1 } };
+  media.tuneMovie(p, p.previousVideo, { stalled: true, receiving: false });
+  assert.deepEqual(receivers.map(x => x.jitterBufferTarget), [1000, 1000]);
+  media.tuneMovie(p, { jitterBufferEmittedCount: 30, jitterBufferDelay: 12 },
+    { receiving: true, loss: 0 });
+  assert.equal(p.bufferSeconds, 1.1);
+});
+
+test('a delayed clock update uses its send time and a seek still resets the playback floor', () => {
+  const dc = {}, p = { id: 'host', bufferSeconds: 0.8 };
+  let now = 1500;
+  const ctx = { Date: { now: () => now }, room: { host: 'host' }, host: () => false,
+    v: { srcObject: {} }, peers: new Map([['host', p]]), latest: { duration: 100 },
+    mediaId: 'movie', updateTransport() {}, clock() {}, offset: 0 };
+  vm.runInNewContext(readFileSync('public/video.js', 'utf8'), ctx);
+  ctx.bindControls(p, dc);
+  const tick = (position, stamp) => dc.onmessage({data: JSON.stringify({
+    type: 'time', media: 'movie', playing: true, stamp, position
+  })});
+  tick(2, 1500);
+  now = 3100;
+  tick(3.1, 2600);
+  assert.ok(Math.abs(ctx.playbackTime() - 2.8) < 0.001);
+  tick(51, 3100);
+  assert.equal(ctx.playbackTime(), 51);
+});
+
+test('sharing never captures the media element and shares one canvas per resolution', () => {
+  let nativeCalls = 0, paints = 0, ticks = 0, stopped = 0, terminated = 0;
+  const peers = new Map();
+  const ctx = vm.createContext({
+    document: {
+      hidden: false,
+      createElement(type) {
+        assert.equal(type, 'canvas');
+        return {
+          getContext: () => ({ drawImage: () => paints++ }),
+          captureStream: () => ({ getVideoTracks: () => [{ stop: () => stopped++ }] }),
+        };
+      },
+    },
+    Worker: class {
+      constructor(url) {
+        assert.equal(url, '/frame-clock.js');
+      }
+      postMessage() { ticks++; }
+      terminate() { terminated++; }
+    },
+    host: () => true, peers, performance,
+    setInterval() { return 1; }, clearInterval() {},
+    v: {
+      videoWidth: 1920, videoHeight: 1080, readyState: 4, currentTime: 0,
+      captureStream() { nativeCalls++; throw Error('No native capture allowed'); },
+    },
+  });
+  vm.runInContext(readFileSync('public/video.js', 'utf8'), ctx);
+  const first = ctx.getFeed(720);
+  assert.equal(first.canvas.width, 1280);
+  peers.set('one', { sender: { track: first.track } });
+  assert.equal(ctx.getFeed(720), first);
+  peers.set('two', { sender: { track: first.track } });
+  const full = ctx.getFeed(1080);
+  assert.equal(full.canvas.width, 1920);
+  assert.equal(nativeCalls, 0);
+  peers.delete('one');
+  ctx.releaseFeeds();
+  assert.equal(stopped, 1);
+  assert.equal(ctx.getFeed(720), first);
+  ctx.document.hidden = true;
+  ctx.updateFrameClock();
+  const clock = vm.runInContext('frameClock', ctx);
+  ctx.v.currentTime = 1;
+  clock.onmessage();
+  assert.equal(paints, 3);
+  assert.equal(ticks, 1);
+  peers.clear();
+  ctx.releaseFeeds();
+  clock.onmessage();
+  assert.equal(ticks, 1);
+  assert.equal(stopped, 2);
+  assert.equal(terminated, 1);
+});
+
+test('first movie announcement waits for a drawable frame and later pauses still sync', () => {
+  const source = readFileSync('public/app.js', 'utf8');
+  const events = [];
+  const ctx = {
+    host: () => true, playerFile: { name: 'video', size: 100 }, sampleFile: null,
+    mediaId: 'a', sendInstant() {}, send: (type, {state}) => events.push(state),
+    v: { duration: 20, readyState: 1, videoWidth: 1920, videoHeight: 1080, currentTime: 0 },
+  };
+  vm.runInNewContext('let announcedMovie = null;\n' +
+    source.slice(source.indexOf('function broadcast()'), source.indexOf('function sync(')), ctx);
+  ctx.broadcast();
+  assert.equal(events.length, 0);
+  ctx.v.readyState = 4;
+  ctx.broadcast();
+  ctx.v.readyState = 1;
+  ctx.broadcast();
+  assert.equal(events.length, 2);
+  assert.equal(events[1].playing, false);
+  ctx.mediaId = 'b';
+  ctx.broadcast();
+  assert.equal(events.length, 2);
+  ctx.v.readyState = 2;
+  ctx.broadcast();
+  assert.equal(events[2].mediaId, 'b');
+});
+
+test('compatibility codec preference keeps all fallback codecs and only changes movie video', () => {
+  const sender = {};
+  const codecs = ['H264', 'VP8', 'rtx'].map((c) => ({ mimeType: 'video/' + c }));
+  const ctx = { RTCRtpSender: { getCapabilities: () => ({ codecs }) } };
+  vm.runInNewContext(readFileSync('public/video.js', 'utf8'), ctx);
+  let selected;
+  const pc = { getTransceivers: () => [
+    { sender: {}, setCodecPreferences: () => { selected = 'wrong sender'; } },
+    { sender, setCodecPreferences: (list) => { selected = list; } },
+  ] };
+  ctx.preferCompatibleCodec(pc, sender);
+  assert.deepEqual(Array.from(selected), [codecs[1], codecs[0], codecs[2]]);
+  assert.doesNotThrow(() => ctx.preferCompatibleCodec({}, sender));
+});
+
+test('Auto requests the 720p floor even under encoder pressure', async () => {
+  const settings = { encodings: [{}] };
+  const ctx = { quality: 'auto' };
+  vm.runInNewContext(readFileSync('public/video.js', 'utf8'), ctx);
+  const p = {
+    level: 720,
+    sender: { track: { readyState: 'live' }, getParameters: () => settings, setParameters() {} },
+  };
+  await ctx.limitSender(p);
+  assert.equal(settings.degradationPreference, 'maintain-resolution');
+  assert.equal(settings.encodings[0].scaleResolutionDownBy, 1);
+  p.level = 1080;
+  await ctx.limitSender(p);
+  assert.equal(settings.degradationPreference, 'balanced');
+  p.preference = '1080';
+  await ctx.limitSender(p);
+  assert.equal(settings.degradationPreference, 'maintain-resolution');
+});
+
+test('a missing video offer retries once and stops after a connection or movie change', () => {
+  const code = readFileSync('public/app.js', 'utf8');
+  const source = code.slice(code.indexOf('function requestStream()'), code.indexOf('function makePeer('));
+  const els = {};
+  const signals = [];
+  let callback;
+  const ctx = {
+    mediaId: 'm1', mediaToken: 0, qualityChosen: false,
+    host: () => false, room: { host: 'H' }, latest: { file: 'movie' }, localMode: false,
+    away: false, repair: null, socket: {}, window: { RTCPeerConnection: true },
+    v: { srcObject: null, readyState: 0 }, peers: new Map(),
+    $: (id) => (els[id] ??= {}), forget() {}, paintQuality() {}, resetMedia() {},
+    setTimeout(fn) { callback = fn; return 1; }, clearTimeout() {},
+    send(kind, body) { if (kind === 'signal') signals.push(body); },
+  };
+  vm.runInNewContext(source, ctx);
+  ctx.requestStream();
+  callback();
+  callback();
+  assert.equal(signals.length, 2);
+  assert.match(els.notice.textContent, /No response/);
+  ctx.requestStream();
+  ctx.peers.set('H', {});
+  callback();
+  assert.equal(signals.length, 3);
+  ctx.peers.clear();
+  ctx.requestStream();
+  ctx.mediaToken++;
+  callback();
+  assert.equal(signals.length, 4);
 });
