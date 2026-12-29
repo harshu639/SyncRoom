@@ -659,14 +659,17 @@ async function signal(id, data) {
     const p = makePeer(id, Date.now() + '-' + ++version);
     try {
       transmit(p, data.quality);
+      const offer = await p.pc.createOffer();
+      if (peers.get(id) !== p) return;
+      await p.pc.setLocalDescription(offer);
+      if (peers.get(id) === p) p.describe();
     } catch {
+      // A late failure from a previous movie must not disconnect its replacement.
+      if (peers.get(id) !== p) return;
       p.tell({ unavailable: true });
       forget(id);
-      toast('Video capture failed. Keep the host tab visible and retry in Chrome.');
-      return;
+      toast('Could not start sharing. Ask the viewer to reconnect.');
     }
-    await p.pc.setLocalDescription(await p.pc.createOffer());
-    p.describe();
     return;
   }
   let p = peers.get(id);
@@ -703,12 +706,15 @@ function resetMedia() {
   $('filename').title = $('filename').textContent = '';
   $('notice').textContent = '';
 }
+let announcedMovie = null;
 function loadHost(f) {
+  // Stop the outgoing frame loop before detaching its source.
+  for (const id of peers.keys()) forget(id);
   resetMedia();
+  announcedMovie = null;
   playerFile = f;
   resetCaptions(f === sampleFile);
   mediaId = Date.now().toString(36) + '-' + ++version;
-  for (const id of peers.keys()) forget(id);
   $('filename').title = $('filename').textContent = f.name;
   setMonitorMuted(false);
   objectURL = URL.createObjectURL(f);
@@ -738,6 +744,12 @@ $('change').onclick = () =>
   });
 function broadcast() {
   if (!host() || !playerFile || !Number.isFinite(v.duration) || v.readyState < 1) return;
+  // loadedmetadata can precede the first drawable image. Once the movie has
+  // started, keep sending pause/buffering status even during a seek.
+  if (announcedMovie !== mediaId) {
+    if (v.readyState < 2 || !v.videoWidth || !v.videoHeight || v.seeking) return;
+    announcedMovie = mediaId;
+  }
   sendInstant();
   send('sync', {
     state: {
@@ -833,6 +845,7 @@ for (const event of [
   'seeking',
   'waiting',
   'loadedmetadata',
+  'loadeddata',
   'canplay',
   'ended',
 ]) {

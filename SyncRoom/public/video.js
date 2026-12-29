@@ -224,50 +224,66 @@ function paceFeed(feed) {
   if (available) callback = v.requestVideoFrameCallback(next);
   // A paused movie needs a poster for new arrivals. Also cover browsers
   // without frame callbacks and suspended callbacks in background tabs.
-  const timer = setInterval(() => {
-    if (available && performance.now() - lastFrame < fallbackAfter) return;
+  let lastPulse = -Infinity;
+  feed.pulse = () => {
+    const now = performance.now();
+    if (stopped || now - lastPulse < 25) return;
+    if (available && now - lastFrame < fallbackAfter) return;
+    lastPulse = now;
     feed.draw();
-  }, 1000 / 30);
+  };
+  const timer = setInterval(feed.pulse, 1000 / 30);
   feed.stop = () => {
     stopped = true;
     clearInterval(timer);
     if (callback != null) v.cancelVideoFrameCallback?.(callback);
   };
 }
-// A media element track is driven by the decoder, even when browser painting
-// and JS timers are throttled. Audio stays on the per-listener Web Audio graph.
-let directFeed, failedSource;
-function movieFeed() {
-  if (directFeed?.track.readyState === 'live') return directFeed;
-  if (!v.captureStream || !v.currentSrc || failedSource === v.currentSrc) return null;
-  let stream;
+// A background tab can lose both paint callbacks and regular timer ticks.
+// One worker supplies a fallback clock for the room. Frames stay on the page.
+let frameClock = null;
+function updateFrameClock() {
+  if (!canvases.size || !document.hidden) {
+    frameClock?.terminate();
+    frameClock = null;
+    return;
+  }
+  if (frameClock || typeof Worker === 'undefined') return;
   try {
-    stream = v.captureStream();
-    for (const audio of stream.getAudioTracks()) audio.stop();
-    const track = stream.getVideoTracks()[0];
-    if (!track || track.readyState !== 'live') throw Error('No movie track');
-    track.contentHint = 'motion';
-    const source = v.currentSrc;
-    directFeed = { stream, track, draw() {} };
-    track.onended = () => {
-      if (directFeed?.track !== track || v.currentSrc !== source) return;
-      failedSource = source;
-      directFeed = null;
-      for (const p of peers.values()) {
-        if (p.sender?.track === track) resizeFeed(p, p.level);
-      }
+    const clock = new Worker('/frame-clock.js');
+    frameClock = clock;
+    clock.onmessage = () => {
+      if (clock !== frameClock) return;
+      clock.postMessage(0);
+      for (const feed of canvases.values()) feed.pulse();
     };
-    return directFeed;
+    clock.onerror = () => {
+      clock.terminate();
+      if (clock === frameClock) frameClock = null;
+    };
   } catch {
-    stream?.getTracks().forEach((t) => t.stop());
-    failedSource = v.currentSrc;
-    return null;
+    // The existing frame and timer callbacks still work without workers.
   }
 }
+if (typeof document !== 'undefined')
+  document.addEventListener?.('visibilitychange', updateFrameClock);
+function preferCompatibleCodec(pc, sender) {
+  // Keep all negotiated alternatives for devices that cannot receive VP8.
+  try {
+    const tx = pc.getTransceivers?.().find((t) => t.sender === sender);
+    if (!tx?.setCodecPreferences) return;
+    const codecs = RTCRtpSender.getCapabilities('video')?.codecs || [];
+    const isVP8 = (c) => c.mimeType.toLowerCase() === 'video/vp8';
+    if (codecs.some(isVP8))
+      tx.setCodecPreferences([...codecs.filter(isVP8), ...codecs.filter((c) => !isVP8(c))]);
+  } catch {
+    // Some implementations allow only the default codec order.
+  }
+}
+// All files take the same path. Sharing a rendered image keeps native decoder
+// surfaces and embedded audio tracks out of the WebRTC video sender.
 const canvases = new Map();
 function getFeed(level) {
-  const direct = movieFeed();
-  if (direct) return direct;
   if (canvases.has(level)) return canvases.get(level);
   if (!v.videoWidth || !v.videoHeight) throw Error('Wait for the video to load.');
   const canvas = document.createElement('canvas');
@@ -276,6 +292,7 @@ function getFeed(level) {
   canvas.height = box.height;
   const ctx = canvas.getContext('2d', { alpha: false });
   // With no rate argument a new canvas paint triggers capture.
+  if (!ctx) throw Error('Video rendering unavailable.');
   const stream = canvas.captureStream();
   const track = stream.getVideoTracks()[0];
   track.contentHint = 'motion';
@@ -293,17 +310,18 @@ function getFeed(level) {
       ctx.drawImage(v, box.x, box.y, box.w, box.h);
     },
   };
-  feed.draw(true);
-  paceFeed(feed);
+  try {
+    feed.draw(true);
+    paceFeed(feed);
+  } catch (err) {
+    track.stop();
+    throw err;
+  }
   canvases.set(level, feed);
+  updateFrameClock();
   return feed;
 }
 function releaseFeeds() {
-  if (!peers.size && directFeed) {
-    directFeed.track.onended = null;
-    directFeed.stream.getTracks().forEach((t) => t.stop());
-    directFeed = null;
-  }
   for (const [level, f] of canvases) {
     if ([...peers.values()].some((p) => p.sender?.track === f.track || p.changingTo === level))
       continue;
@@ -312,6 +330,7 @@ function releaseFeeds() {
     f.canvas.width = f.canvas.height = 1;
     canvases.delete(level);
   }
+  updateFrameClock();
 }
 function inform(p, msg) {
   if (p.dc?.readyState === 'open') {
@@ -330,27 +349,17 @@ async function limitSender(p) {
       const settings = tx.getParameters();
       if (!settings.encodings?.length) return;
       if (usePreference) {
-        // Prefer frame cadence under encoder pressure in Auto. Keep
-        // explicit resolution preferences for manual choices.
+        // At the 720p floor keep the requested resolution. Let Auto
+        // respond to pressure at 1080p while it evaluates a downgrade.
         settings.degradationPreference =
-          qualityMode(quality, p.preference) === 'auto' ? 'balanced' : 'maintain-resolution';
+          p.level > 720 && qualityMode(quality, p.preference) === 'auto'
+            ? 'balanced'
+            : 'maintain-resolution';
       }
-      const native = directFeed && tx.track === directFeed.track;
-      const size = tx.track.getSettings?.() || {};
-      const width = size.width || v.videoWidth;
-      const height = size.height || v.videoHeight;
-      // Bound both axes without enlarging small files or stretching widescreen movies.
-      const scale = native
-        ? Math.max(
-            1,
-            Math.max(width, height) / Math.round(p.level * 16 / 9),
-            Math.min(width, height) / p.level
-          )
-        : 1;
       for (const enc of settings.encodings) {
         enc.maxBitrate = p.level === 720 ? 2450000 : 5200000;
         enc.maxFramerate = 30;
-        enc.scaleResolutionDownBy = scale;
+        enc.scaleResolutionDownBy = 1;
       }
       await tx.setParameters(settings);
       return;
@@ -366,6 +375,7 @@ function transmit(p, choice) {
     audioCtx && monitor ? createPeerAudio(p) : outgoingAudio?.stream.getAudioTracks()[0];
   const stream = new MediaStream(audio ? [video, audio] : [video]);
   p.sender = p.pc.addTrack(video, stream);
+  preferCompatibleCodec(p.pc, p.sender);
   if (audio) p.pc.addTrack(audio, stream);
   p.dc = p.pc.createDataChannel('controls', { ordered: true });
   bindControls(p, p.dc);

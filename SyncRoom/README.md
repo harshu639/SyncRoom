@@ -4,7 +4,7 @@ Watch a file from your laptop with someone on a phone. Both people use their bro
 
 ## Updating an existing Render deployment
 
-Extract this ZIP and upload its contents to the root of your existing GitHub repository. Include the entire public and src folders, especially public/player.js, plus package.json and package-lock.json. Commit to the branch Render already uses. Keep the same commands and existing service. With auto-deploy disabled, use **Manual Deploy → Deploy latest commit**. Wait for the deployment to go live, refresh each browser and create a fresh room. Updating ends active rooms.
+Extract this ZIP and upload its contents to the root of your existing GitHub repository. Copy the entire public and src folders plus package.json and package-lock.json. Make sure public/frame-clock.js is included. Commit to the branch Render already uses. Keep the same commands and existing service. With auto-deploy disabled, use **Manual Deploy → Deploy latest commit**. Wait for the deployment to go live, refresh each browser and create a fresh room. Updating ends active rooms.
 
 ## Put it online for free with Render
 
@@ -50,7 +50,7 @@ Use the upper-left exit button, then **Stay**, **Leave room** as a viewer or **E
 
 On desktop the filename and **Join call** sit in the top bar. Hover over a long filename to see it in full. On mobile the filename is in the header and the microphone is beside the reactions. In fullscreen, the latest incoming chat appears at the top left for 4.5 seconds. The preview shows up to two lines and can be seen by anyone looking at your screen. Full messages stay in Chat.
 
-The host streams the native video track when available and falls back to drawing decoded frames on a canvas. A browser that suspends the host tab can still interrupt playback. Keep that tab visible if switching tabs causes stutters.
+Sharing starts automatically once the host has a decoded frame. SyncRoom draws the picture on a canvas and sends that stream to viewers. People watching at the same resolution share one capture loop. Audio still uses the selected track for each listener. A background worker helps when the browser pauses frame callbacks. A fully suspended tab cannot stream, so keep the host tab visible if switching tabs interrupts playback.
 
 On supported browsers the viewer requests an 800 ms buffer for both movie audio and video. Repeated delivery problems or a major stall can raise the target to 1,200 ms. It gradually returns to 800 ms on a stable connection. The browser controls actual delay. SyncRoom uses measured buffering for subtitle timing when available. Voice chat and local playback keep their own timing.
 

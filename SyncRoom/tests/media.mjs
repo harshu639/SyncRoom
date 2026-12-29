@@ -288,3 +288,119 @@ test('a delayed clock update uses its send time and a seek still resets the play
   tick(51, 3100);
   assert.equal(ctx.playbackTime(), 51);
 });
+
+test('sharing never captures the media element and shares one canvas per resolution', () => {
+  let nativeCalls = 0, paints = 0, ticks = 0, stopped = 0, terminated = 0;
+  const peers = new Map();
+  const ctx = vm.createContext({
+    document: {
+      hidden: false,
+      createElement(type) {
+        assert.equal(type, 'canvas');
+        return {
+          getContext: () => ({ drawImage: () => paints++ }),
+          captureStream: () => ({ getVideoTracks: () => [{ stop: () => stopped++ }] }),
+        };
+      },
+    },
+    Worker: class {
+      constructor(url) {
+        assert.equal(url, '/frame-clock.js');
+      }
+      postMessage() { ticks++; }
+      terminate() { terminated++; }
+    },
+    host: () => true, peers, performance,
+    setInterval() { return 1; }, clearInterval() {},
+    v: {
+      videoWidth: 1920, videoHeight: 1080, readyState: 4, currentTime: 0,
+      captureStream() { nativeCalls++; throw Error('No native capture allowed'); },
+    },
+  });
+  vm.runInContext(readFileSync('public/video.js', 'utf8'), ctx);
+  const first = ctx.getFeed(720);
+  assert.equal(first.canvas.width, 1280);
+  peers.set('one', { sender: { track: first.track } });
+  assert.equal(ctx.getFeed(720), first);
+  peers.set('two', { sender: { track: first.track } });
+  const full = ctx.getFeed(1080);
+  assert.equal(full.canvas.width, 1920);
+  assert.equal(nativeCalls, 0);
+  peers.delete('one');
+  ctx.releaseFeeds();
+  assert.equal(stopped, 1);
+  assert.equal(ctx.getFeed(720), first);
+  ctx.document.hidden = true;
+  ctx.updateFrameClock();
+  const clock = vm.runInContext('frameClock', ctx);
+  ctx.v.currentTime = 1;
+  clock.onmessage();
+  assert.equal(paints, 3);
+  assert.equal(ticks, 1);
+  peers.clear();
+  ctx.releaseFeeds();
+  clock.onmessage();
+  assert.equal(ticks, 1);
+  assert.equal(stopped, 2);
+  assert.equal(terminated, 1);
+});
+
+test('first movie announcement waits for a drawable frame and later pauses still sync', () => {
+  const source = readFileSync('public/app.js', 'utf8');
+  const events = [];
+  const ctx = {
+    host: () => true, playerFile: { name: 'video', size: 100 }, sampleFile: null,
+    mediaId: 'a', sendInstant() {}, send: (type, {state}) => events.push(state),
+    v: { duration: 20, readyState: 1, videoWidth: 1920, videoHeight: 1080, currentTime: 0 },
+  };
+  vm.runInNewContext('let announcedMovie = null;\n' +
+    source.slice(source.indexOf('function broadcast()'), source.indexOf('function sync(')), ctx);
+  ctx.broadcast();
+  assert.equal(events.length, 0);
+  ctx.v.readyState = 4;
+  ctx.broadcast();
+  ctx.v.readyState = 1;
+  ctx.broadcast();
+  assert.equal(events.length, 2);
+  assert.equal(events[1].playing, false);
+  ctx.mediaId = 'b';
+  ctx.broadcast();
+  assert.equal(events.length, 2);
+  ctx.v.readyState = 2;
+  ctx.broadcast();
+  assert.equal(events[2].mediaId, 'b');
+});
+
+test('compatibility codec preference keeps all fallback codecs and only changes movie video', () => {
+  const sender = {};
+  const codecs = ['H264', 'VP8', 'rtx'].map((c) => ({ mimeType: 'video/' + c }));
+  const ctx = { RTCRtpSender: { getCapabilities: () => ({ codecs }) } };
+  vm.runInNewContext(readFileSync('public/video.js', 'utf8'), ctx);
+  let selected;
+  const pc = { getTransceivers: () => [
+    { sender: {}, setCodecPreferences: () => { selected = 'wrong sender'; } },
+    { sender, setCodecPreferences: (list) => { selected = list; } },
+  ] };
+  ctx.preferCompatibleCodec(pc, sender);
+  assert.deepEqual(Array.from(selected), [codecs[1], codecs[0], codecs[2]]);
+  assert.doesNotThrow(() => ctx.preferCompatibleCodec({}, sender));
+});
+
+test('Auto requests the 720p floor even under encoder pressure', async () => {
+  const settings = { encodings: [{}] };
+  const ctx = { quality: 'auto' };
+  vm.runInNewContext(readFileSync('public/video.js', 'utf8'), ctx);
+  const p = {
+    level: 720,
+    sender: { track: { readyState: 'live' }, getParameters: () => settings, setParameters() {} },
+  };
+  await ctx.limitSender(p);
+  assert.equal(settings.degradationPreference, 'maintain-resolution');
+  assert.equal(settings.encodings[0].scaleResolutionDownBy, 1);
+  p.level = 1080;
+  await ctx.limitSender(p);
+  assert.equal(settings.degradationPreference, 'balanced');
+  p.preference = '1080';
+  await ctx.limitSender(p);
+  assert.equal(settings.degradationPreference, 'maintain-resolution');
+});
