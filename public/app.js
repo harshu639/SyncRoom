@@ -1018,6 +1018,20 @@ function roster(m) {
 }
 $('lock').onclick = () => send('lock', { locked: !locked });
 function tab(chat) {
+  // On mobile, always show chat and hide the tab bar
+  const isMobile = matchMedia('(max-width: 950px)').matches;
+  if (isMobile) {
+    // Mobile: always show chat, no tab bar
+    $('discussion').hidden = false;
+    $('people').hidden = true;
+    $('chatTab').hidden = true;
+    $('peopleTab').hidden = true;
+    // Show header people button, hide it on desktop
+    $('headerPeople').hidden = false;
+    $('chats').scrollTop = $('chats').scrollHeight;
+    return;
+  }
+  // Desktop behavior
   $('discussion').hidden = !chat;
   $('people').hidden = chat;
   $('chatTab').classList.toggle('active', chat);
@@ -1026,6 +1040,8 @@ function tab(chat) {
     $('unread').hidden = true;
     $('chats').scrollTop = $('chats').scrollHeight;
   }
+  // Hide header people button on desktop
+  $('headerPeople').hidden = true;
 }
 $('chatTab').onclick = () => tab(true);
 $('peopleTab').onclick = () => tab(false);
@@ -1046,26 +1062,54 @@ function previewChat(m) {
   $('chatPreview').append(item);
   previewTimeout = setTimeout(clearPreview, 4500);
 }
+let lastChatSender = null;
 function chat(m, live = false) {
   const box = $('chats'),
     mine = m.from === room.id;
   if (live && !mine) previewChat(m);
   box.querySelector('.empty')?.remove();
   const e = tag('div', 'bubble' + (mine ? ' mine' : ''), '');
+  // Show name only once per consecutive group from same sender
+  const senderLabel = mine ? 'You' : m.name;
+  // Reduce spacing if same sender as previous message
+  const bubbleClass = lastChatSender === (mine ? 'me' : m.name) ? ' bubble-same' : '';
+  e.classList.add(bubbleClass);
+  lastChatSender = mine ? 'me' : m.name;
   e.append(
-    tag(
-      'small',
-      '',
-      (mine ? 'You' : m.name) +
-        ' · ' +
-        new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    ),
+    tag('small', '', senderLabel),
     tag('span', '', m.text)
   );
   box.append(e);
   if (box.children.length > 180) box.firstChild.remove();
   box.scrollTop = box.scrollHeight;
   if ($('discussion').hidden) $('unread').hidden = false;
+}
+function renderHeaderParticipants() {
+  const headerMembers = $('#headerMembers');
+  if (!headerMembers) return;
+  headerMembers.replaceChildren();
+  const people = room?.people || [];
+  for (const p of people) {
+    const e = tag('div', 'headerMember', '');
+    const person = tag('div', 'person', '');
+    person.append(
+      tag('b', '', p.name + (p.id === room.id ? ' (you)' : '')),
+      tag(
+        'small',
+        '',
+        (p.host ? 'Host' : p.id === room.controller ? 'Controls' : '') +
+          (p.ready ? 'Ready' : 'Connecting')
+      )
+    );
+    e.append(tag('div', 'avatar', Array.from(p.name)[0].toUpperCase()), person);
+    if (p.voice) {
+      const badge = tag('span', '', '');
+      badge.innerHTML = icon(p.muted ? 'MicOff' : 'Mic', 16);
+      badge.title = p.muted ? 'Muted' : 'In voice';
+      e.append(badge);
+    }
+    headerMembers.append(e);
+  }
 }
 $('chatForm').onsubmit = (e) => {
   e.preventDefault();
@@ -1136,6 +1180,17 @@ $('invite').onclick = () => {
   if ($('share'))
     $('share').onclick = () =>
       navigator.share({ title: 'SyncRoom', url: $('inviteLink').value }).catch(() => {});
+};
+
+// Open compact participants panel from header
+$('headerPeople').onclick = () => {
+  // Create a compact panel in the header area
+  const panel = tag('div', 'peoplePanel', '');
+  panel.innerHTML = '<h3>Participants</h3><div id="headerMembers"></div>';
+  $('headerPeople').append(panel);
+  renderHeaderParticipants();
+  panel.hidden = false;
+  $('headerPeople').hidden = true;
 };
 // Voice uses independent, opt-in peer connections so nobody needs
 // microphone access to watch. One caller per pair avoids offer glare.

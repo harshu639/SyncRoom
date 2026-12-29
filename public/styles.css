@@ -530,6 +530,16 @@ video {
 #controls button {
   width: 38px;
   min-height: 36px;
+  color: white; /* Ensure all button text/icon colors are white */
+}
+#controls button:hover {
+  background: #ffffff1c;
+}
+#controls button svg,
+#controls button span,
+#controls button i {
+  color: white;
+  stroke: white;
 }
 #clock {
   flex: 1;
@@ -537,6 +547,7 @@ video {
   font-size: 13px;
   white-space: nowrap;
   margin-left: 6px;
+  color: white; /* Clock text color */
 }
 #seek {
   width: 100%;
@@ -545,6 +556,7 @@ video {
   display: block;
   height: 17px;
   cursor: pointer;
+  /* Orange exclusively on the progress slider */
 }
 #seek:disabled {
   cursor: default;
@@ -663,20 +675,20 @@ nav {
   height: 30px;
 }
 .bubble {
-  margin: 8px 0 15px;
+  margin: 6px 0 12px;
   overflow-wrap: anywhere;
 }
 .bubble small {
   display: block;
-  font-size: 12px;
-  margin-bottom: 5px;
+  font-size: 11px;
+  margin-bottom: 3px;
 }
 .bubble span {
   display: inline-block;
   text-align: left;
   background: #ffffff19;
   border-radius: 5px 17px 17px;
-  padding: 9px 13px;
+  padding: 7px 11px;
   max-width: 94%;
 }
 .mine {
@@ -685,6 +697,10 @@ nav {
 .mine span {
   background: #ff825437;
   border-radius: 17px 5px 17px 17px;
+}
+.bubble-same {
+  margin-top: 2px !important;
+  margin-bottom: 8px !important;
 }
 #chatForm {
   display: flex;
@@ -734,6 +750,90 @@ nav {
 #lock {
   width: 100%;
   margin-top: 18px;
+}
+
+/* Mobile header participants button */
+#headerPeople {
+  display: none;
+  margin-left: 8px;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  background: #ffffff12;
+  border-radius: 17px;
+  color: white;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+}
+#headerPeople.hidden {
+  display: none;
+}
+#headerPeople:focus-visible {
+  outline: 2px solid #ffac7a;
+  outline-offset: 2px;
+}
+
+/* Compact participants panel in header */
+.peoplePanel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 180px;
+  max-width: 260px;
+  background: #111322;
+  border-radius: 12px;
+  padding: 12px 16px;
+  box-shadow: 0 12px 32px #0005;
+  z-index: 10;
+  border: var(--hair);
+  color: white;
+  font-size: 13px;
+  line-height: 1.4;
+  backdrop-filter: blur(12px) saturate(128%);
+}
+.peoplePanel h3 {
+  font-size: 14px;
+  margin: 0 0 8px 0;
+  color: #ff8051;
+  font-weight: 700;
+}
+.headerMember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 4px 0;
+  border-bottom: var(--hair);
+}
+.headerMember:last-child {
+  border-bottom: none;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+.headerMember .avatar {
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+  font-weight: 750;
+  background: #ff805146;
+  border: var(--hair);
+}
+.headerMember .person b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.headerMember .person small {
+  font-size: 11px;
+  color: var(--dim);
+}
+.headerMember .voice-badge {
+  margin-left: auto;
+  font-size: 12px;
 }
 @media (max-width: 950px) {
   .watch {
